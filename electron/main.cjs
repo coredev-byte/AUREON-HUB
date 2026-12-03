@@ -3,7 +3,7 @@
 // Módulos: core (estado, janelas, avisos, tela cheia), notch, widgets, share (captura) e integrations.
 // Não substitui nem altera nada do Windows: barra de tarefas, Explorer, atalhos e papel de parede ficam intactos.
 const path = require("node:path")
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, screen, globalShortcut, net, powerSaveBlocker, shell } = require("electron")
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, screen, globalShortcut, net, powerSaveBlocker, shell, safeStorage } = require("electron")
 const { createStore } = require("./core/store.cjs")
 const windows = require("./core/windows.cjs")
 const { createMonitor } = require("./core/fullscreen.cjs")
@@ -24,6 +24,8 @@ const teamsMod = require("./integrations/widgy/teams.cjs")
 const valorant = require("./integrations/widgy/gamestats.cjs")
 const sysaudio = require("./integrations/widgy/sysaudio.cjs")
 const { createWallpaper } = require("./integrations/wallpaper.cjs")
+const { createAssistant } = require("./integrations/assistant.cjs")
+const { createAssistantWindow } = require("./assistant/window.cjs")
 
 const SMOKE = process.env.AUREON_SMOKE === "1"
 if (!SMOKE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0) }
@@ -31,7 +33,7 @@ app.setAppUserModelId("com.aureon.hub")
 if (process.defaultApp) app.setAsDefaultProtocolClient("aureon", process.execPath, [path.resolve(process.argv[1])])
 else app.setAsDefaultProtocolClient("aureon")
 
-let store, notch, widgets, widgetDrag, monitor, notifications, capture, media, system, weather, games, updates, wallpaper
+let store, notch, widgets, widgetDrag, monitor, notifications, capture, media, system, weather, games, updates, wallpaper, assistant, assistantWin
 let mainWin = null, tray = null, quitting = false
 let shareState = { active: false }, blocker = null
 
@@ -122,8 +124,12 @@ function sendShareCommand(cmd, ...args) {
 function applyHotkey() {
   globalShortcut.unregisterAll()
   const s = state().settings
-  if (!s.hotkeyOn || !s.hotkey) return
-  try { globalShortcut.register(s.hotkey, () => notch.toggle()) } catch { /* combinação inválida: ignora */ }
+  if (s.hotkeyOn && s.hotkey) { try { globalShortcut.register(s.hotkey, () => notch.toggle()) } catch { /* combinação inválida: ignora */ } }
+  // Aureon Intelligence: atalho próprio (não substitui nenhum atalho do Windows)
+  const a = state().assistant
+  if (a.enabled && a.shortcut && a.shortcut !== s.hotkey) {
+    try { globalShortcut.register(a.shortcut, () => assistantWin.toggle({ listen: state().assistant.listenOnOpen })) } catch { /* combinação inválida ou já usada */ }
+  }
 }
 
 /* ───────────── IPC ───────────── */
@@ -148,6 +154,22 @@ function registerIpc() {
   h("weather:search", any, (_e, q) => weather.search(q))
   h("games:get", any, () => games.get())
   h("wallpaper:get", any, () => wallpaper.get())
+  // Aureon Intelligence: conversa só na janela dela; instalar, chaves e modelos só na janela principal
+  const talk = (e) => { const r = windows.roleOf(e.sender); if (r !== "assistant" && r !== "main") throw new Error("Não permitido nesta janela") }
+  h("assistant:status", talk, () => assistant.status())
+  h("assistant:ask", need("assistant"), async (e, history) => {
+    const to = e.sender
+    return assistant.chat(history, (d) => { if (!to.isDestroyed()) to.send("assistant:delta", d) })
+  })
+  h("assistant:stop", talk, () => assistant.stop())
+  h("assistant:speak", talk, (_e, text) => (state().assistant.voice === "off" ? null : assistant.speak(String(text || ""))))
+  h("assistant:transcribe", need("assistant"), (_e, wav) => assistant.transcribe(wav))
+  h("assistant:interactive", need("assistant"), (_e, on) => assistantWin.interactive(!!on))
+  h("assistant:hide", need("assistant"), () => assistantWin.hide())
+  h("assistant:open", need("main"), (_e, opts) => assistantWin.open(opts || {}))
+  h("assistant:setKey", need("main"), (_e, provider, key) => assistant.setKey(String(provider), String(key || "")))
+  h("assistant:install", need("main"), (_e, what) => assistant.install(String(what)))
+  h("assistant:pull", need("main"), (_e, model) => assistant.ollamaPull(String(model)))
   h("wallpaper:refresh", any, () => wallpaper.refresh())
   // widgets portados do Widgy: texto de URLs públicas (pelo principal, com limites), esportes, times e Valorant
   h("net:text", any, (_e, url) => fetchSafeText(net.fetch.bind(net), String(url || "")))
@@ -252,6 +274,11 @@ app.whenReady().then(() => {
   wallpaper = createWallpaper({ nativeImage, broadcast })
   updates = createUpdater({ app, broadcast, getSettings: () => state().settings, notify: (n) => notifications.push(n) })
   capture = createCapture()
+  assistant = createAssistant({
+    dir: require("node:path").join(process.env.AUREON_DATA_DIR || app.getPath("userData"), "assistant"),
+    safeStorage, fetchImpl: net.fetch.bind(net), broadcast, getSettings: () => state().assistant,
+  })
+  assistantWin = createAssistantWindow()
   monitor = createMonitor({
     screen,
     onChange: (fs) => {
@@ -276,6 +303,7 @@ app.whenReady().then(() => {
     broadcast("store:changed", { section, value })
     if (section === "notch") notch.sync()
     if (section === "widgets") { if (!value.editMode) widgetDrag.cancel(); widgets.refresh(); widgets.setEditMode(value.editMode) }
+    if (section === "assistant") applyHotkey()
     if (section === "settings") {
       applyHotkey()
       updates.schedule()
@@ -298,6 +326,8 @@ app.whenReady().then(() => {
   tray = new Tray(trayImage())
   tray.on("click", () => showMain())
   updateTray()
+  // teste automatizado: abre a Aureon Intelligence já com uma pergunta
+  if (SMOKE && process.env.AUREON_TEST_ASSISTANT) setTimeout(() => assistantWin.open({ text: process.env.AUREON_TEST_ASSISTANT }), 2500)
   if (SMOKE) require("./core/smoke.cjs").run({ app, BrowserWindow, store, out: process.env.AUREON_SMOKE_OUT })
 })
 

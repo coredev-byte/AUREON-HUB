@@ -1,7 +1,7 @@
 "use strict"
 // Valores padrão e validação do estado salvo. Tudo que vem das janelas passa por aqui antes de ser gravado.
 
-const SECTIONS = ["settings", "notch", "widgets", "profiles", "share"]
+const SECTIONS = ["settings", "notch", "widgets", "profiles", "share", "assistant"]
 
 const ACCENT = "#19C3FF" // ciano elétrico Aureon (o azul da marca continua nas opções)
 
@@ -76,6 +76,23 @@ const DEFAULTS = {
     approval: true,
     preferHardware: true,
     name: "",
+  },
+  /** Aureon Intelligence (assistente de voz/texto). As chaves de API não ficam aqui: são cifradas à parte. */
+  assistant: {
+    enabled: true,
+    shortcut: "CommandOrControl+Alt+A",
+    /** "ollama" (no PC, grátis sem limite), "groq" ou "gemini" (nuvem, plano grátis com chave) */
+    provider: "ollama",
+    ollamaModel: "gemma3:4b",
+    groqModel: "llama-3.3-70b-versatile",
+    geminiModel: "gemini-2.5-flash",
+    /** "piper" (voz neural pt-BR), "windows" (voz do sistema) ou "off" */
+    voice: "piper",
+    /** fala a resposta: "voice" (quando você perguntou falando), "always" ou "never" */
+    speakReplies: "voice",
+    voiceSpeed: 1,
+    /** abrir já ouvindo (sem precisar clicar no microfone) */
+    listenOnOpen: false,
   },
 }
 
@@ -160,6 +177,14 @@ function sanitize(section, v) {
     out.displays = out.displays === "all" ? "all" : "primary"
     out.scale = clamp(out.scale, 0.85, 1.25, 1)
     out.hoverDelay = clamp(out.hoverDelay, 0, 800, 140)
+  }
+  if (section === "assistant") {
+    if (!["ollama", "groq", "gemini"].includes(out.provider)) out.provider = "ollama"
+    if (!["piper", "windows", "off"].includes(out.voice)) out.voice = "piper"
+    if (!["voice", "always", "never"].includes(out.speakReplies)) out.speakReplies = "voice"
+    out.voiceSpeed = clamp(out.voiceSpeed, 0.7, 1.4, 1)
+    for (const k of ["ollamaModel", "groqModel", "geminiModel"]) if (!/^[a-z0-9._:\/-]{2,80}$/i.test(out[k])) out[k] = d[k]
+    out.shortcut = str(out.shortcut, 60)
   }
   if (section === "share") {
     if (!["auto", "eco", "balanced", "quality"].includes(out.quality)) out.quality = "auto"

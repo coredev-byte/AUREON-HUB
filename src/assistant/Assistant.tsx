@@ -1,0 +1,211 @@
+// Aureon Intelligence: brilho nas bordas da tela + caixinha de conversa (digitar ou falar).
+// Fala: microfone → whisper.cpp (no PC) → texto. Resposta: a IA escolhida (Ollama, Groq ou Gemini) chega aos pedaços e,
+// frase por frase, vira voz (Piper ou a do Windows) enquanto o resto ainda está chegando.
+import { useCallback, useEffect, useRef, useState } from "react"
+import { Mic, Plus, Send, Square, X } from "lucide-react"
+import { invoke, on } from "@/shared/bridge"
+import { useSection } from "@/shared/state"
+import { useTheme } from "@/shared/theme"
+import { record, type Recording } from "./recorder"
+
+type Phase = "idle" | "listening" | "transcribing" | "thinking" | "speaking"
+interface Msg { role: "user" | "assistant"; content: string }
+
+const PROVIDER = { ollama: "Ollama · no PC", groq: "Groq", gemini: "Gemini" } as const
+const STATUS: Record<Phase, string> = { idle: "", listening: "Ouvindo…", transcribing: "Entendendo…", thinking: "Pensando…", speaking: "Falando…" }
+
+/** tira do texto as frases já completas (para falar enquanto o resto chega) */
+function takeSentences(buf: string, final: boolean): [string[], string] {
+  const out: string[] = []
+  let rest = buf
+  const re = /^([\s\S]*?[.!?…:;\n])(\s+|$)/
+  for (;;) {
+    const m = re.exec(rest)
+    if (!m || (m[1].trim().length < 2 && !final)) break
+    if (m[1].trim()) out.push(m[1].trim())
+    rest = rest.slice(m[0].length)
+    if (!m[2] && !final) break
+  }
+  if (final && rest.trim()) { out.push(rest.trim()); rest = "" }
+  return [out, rest]
+}
+
+export function AssistantApp() {
+  const settings = useSection("settings")
+  const cfg = useSection("assistant")
+  useTheme(settings)
+  const [shown, setShown] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const [phase, setPhase] = useState<Phase>("idle")
+  const [text, setText] = useState("")
+  const [history, setHistory] = useState<Msg[]>([])
+  const [answer, setAnswer] = useState("")
+  const [question, setQuestion] = useState("")
+  const [error, setError] = useState("")
+  const [level, setLevel] = useState(0)
+  const [hearing, setHearing] = useState(true)
+  const input = useRef<HTMLInputElement>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const rec = useRef<Recording | null>(null)
+  const audio = useRef<HTMLAudioElement | null>(null)
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const runId = useRef(0)
+  const historyRef = useRef(history)
+  historyRef.current = history
+
+  const stopAll = useCallback(() => {
+    runId.current++
+    rec.current?.cancel(); rec.current = null
+    audio.current?.pause(); audio.current = null
+    queue.current = Promise.resolve()
+    void invoke("assistant:stop").catch(() => {})
+    setLevel(0)
+  }, [])
+
+  const close = useCallback(() => {
+    if (leaving) return
+    stopAll()
+    setLeaving(true)
+    setTimeout(() => { setShown(false); setLeaving(false); setPhase("idle"); void invoke("assistant:interactive", false); void invoke("assistant:hide") }, 180)
+  }, [leaving, stopAll])
+
+  /** fala uma frase (na fila, uma depois da outra) */
+  const say = useCallback((sentence: string, id: number) => {
+    queue.current = queue.current.then(async () => {
+      if (id !== runId.current) return
+      const url: string | null = await invoke("assistant:speak", sentence).catch(() => null)
+      if (!url || id !== runId.current) return
+      setPhase("speaking")
+      await new Promise<void>((resolve) => {
+        const a = new Audio(url)
+        audio.current = a
+        a.onended = () => resolve(); a.onerror = () => resolve()
+        void a.play().catch(() => resolve())
+      })
+    })
+  }, [])
+
+  const ask = useCallback(async (q: string, spoken: boolean) => {
+    const question = q.trim()
+    if (!question) return
+    const id = ++runId.current
+    setError(""); setQuestion(question); setAnswer(""); setText("")
+    setPhase("thinking")
+    const msgs: Msg[] = [...historyRef.current, { role: "user", content: question }]
+    const speak = cfg?.voice !== "off" && (cfg?.speakReplies === "always" || (cfg?.speakReplies === "voice" && spoken))
+    let full = "", pending = ""
+    const off = on("assistant:delta", (d: string) => {
+      if (id !== runId.current) return
+      full += d
+      setAnswer(full)
+      if (speak) { pending += d; const [done, rest] = takeSentences(pending, false); pending = rest; done.forEach((s) => say(s, id)) }
+    })
+    try {
+      const final: string = await invoke("assistant:ask", msgs)
+      if (id !== runId.current) return
+      full = final || full
+      setAnswer(full)
+      setHistory([...msgs, { role: "assistant", content: full }])
+      if (speak) { const [done] = takeSentences(pending, true); done.forEach((s) => say(s, id)) }
+      await queue.current
+      if (id === runId.current) setPhase("idle")
+    } catch (e) {
+      if (id !== runId.current) return
+      setError(String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""))
+      setPhase("idle")
+    } finally { off() }
+  }, [cfg?.voice, cfg?.speakReplies, say])
+
+  const listen = useCallback(async () => {
+    if (phase === "listening") { rec.current?.stop(); return }
+    stopAll()
+    const id = runId.current
+    setError("")
+    try {
+      const st = await invoke("assistant:status")
+      if (!st?.hearing) { setHearing(false); setError("Para falar, baixe o reconhecimento de voz em Aureon Intelligence. Por enquanto, digite."); return }
+      setPhase("listening")
+      const r = await record(setLevel)
+      rec.current = r
+      const wav = await r.done
+      rec.current = null
+      if (id !== runId.current) return
+      if (!wav) { setPhase("idle"); setError("Não ouvi nada. Tente de novo ou digite."); return }
+      setPhase("transcribing")
+      const heard: string = await invoke("assistant:transcribe", wav)
+      if (id !== runId.current) return
+      if (!heard) { setPhase("idle"); setError("Não entendi. Tente de novo ou digite."); return }
+      await ask(heard, true)
+    } catch (e) {
+      setPhase("idle")
+      const msg = String((e as Error)?.message || e)
+      setError(/Permission|NotAllowed|denied/i.test(msg) ? "O Windows não liberou o microfone. Veja em Configurações › Privacidade › Microfone." : msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""))
+    }
+  }, [phase, ask, stopAll])
+
+  // abrir (atalho) e fechar (clicou fora)
+  useEffect(() => on("assistant:open", (o: { listen?: boolean; text?: string }) => {
+    setShown(true); setLeaving(false); setError("")
+    requestAnimationFrame(() => input.current?.focus())
+    if (o?.text) void ask(o.text, false)
+    else if (o?.listen) void listen()
+  }), [ask, listen])
+  useEffect(() => on("assistant:close", () => close()), [close])
+  useEffect(() => { void invoke("assistant:status").then((s: { hearing: boolean }) => setHearing(!!s?.hearing)).catch(() => {}) }, [shown])
+
+  // o mouse só é "pego" em cima da caixinha; no resto da tela ele atravessa
+  useEffect(() => {
+    let inside = false
+    const move = (e: MouseEvent) => {
+      const r = card.current?.getBoundingClientRect()
+      const now = !!r && e.clientX >= r.left - 6 && e.clientX <= r.right + 6 && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6
+      if (now !== inside) { inside = now; void invoke("assistant:interactive", now) }
+    }
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close() }
+    window.addEventListener("mousemove", move)
+    window.addEventListener("keydown", key)
+    return () => { window.removeEventListener("mousemove", move); window.removeEventListener("keydown", key) }
+  }, [close])
+
+  if (!shown || !cfg) return null
+  const busy = phase === "thinking" || phase === "transcribing"
+  const glow = phase === "listening" ? 0.55 + level * 0.45 : phase === "idle" ? 0.45 : 0.75
+  return (
+    <div className={"ai-stage" + (leaving ? " ai-leaving" : "")} data-phase={phase} style={{ ["--lvl" as string]: glow.toFixed(3) }}>
+      <div className="ai-glow" aria-hidden />
+      <div className="ai-glow ai-glow-sharp" aria-hidden />
+      <div ref={card} className="ai-card" role="dialog" aria-label="Aureon Intelligence">
+        <div className="ai-head">
+          <span className="ai-orb" aria-hidden />
+          <span className="ai-title">Aureon</span>
+          <span className="ai-chip">{PROVIDER[cfg.provider]}</span>
+          <span className="grow" />
+          {history.length > 0 && <button type="button" className="ai-icon" aria-label="Nova conversa" title="Nova conversa" onClick={() => { stopAll(); setHistory([]); setAnswer(""); setQuestion(""); setError(""); setPhase("idle") }}><Plus size={15} /></button>}
+          <button type="button" className="ai-icon" aria-label="Fechar" title="Fechar (Esc)" onClick={close}><X size={15} /></button>
+        </div>
+        {(question || answer || error || phase !== "idle") && (
+          <div className="ai-body">
+            {question && <div className="ai-q">{question}</div>}
+            {answer && <div className="ai-a">{answer}{phase === "thinking" && <span className="ai-caret" />}</div>}
+            {!answer && phase === "thinking" && <div className="ai-dots" aria-label="Pensando"><i /><i /><i /></div>}
+            {error && <div className="ai-err" role="alert">{error}</div>}
+          </div>
+        )}
+        <form className="ai-input" onSubmit={(e) => { e.preventDefault(); void ask(text, false) }}>
+          <input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder={phase === "listening" ? "Ouvindo… fale à vontade" : "Pergunte à Aureon…"}
+            aria-label="Pergunta" spellCheck={false} disabled={phase === "listening" || phase === "transcribing"} />
+          {busy || phase === "speaking"
+            ? <button type="button" className="ai-btn" aria-label="Parar" title="Parar" onClick={() => { stopAll(); setPhase("idle") }}><Square size={13} fill="currentColor" /></button>
+            : text.trim()
+              ? <button type="submit" className="ai-btn ai-btn-main" aria-label="Enviar"><Send size={15} /></button>
+              : <button type="button" className={"ai-btn" + (phase === "listening" ? " ai-btn-live" : "")} aria-label={phase === "listening" ? "Parar de ouvir" : "Falar"}
+                  title={hearing ? (phase === "listening" ? "Parar de ouvir" : "Falar") : "Baixe o reconhecimento de voz em Aureon Intelligence"} onClick={() => void listen()}
+                  style={{ ["--lvl" as string]: level.toFixed(3) }}>
+                  <Mic size={15} />
+                </button>}
+        </form>
+        {phase !== "idle" && <div className="ai-status">{STATUS[phase]}</div>}
+      </div>
+    </div>
+  )
+}

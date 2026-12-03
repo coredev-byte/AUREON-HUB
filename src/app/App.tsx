@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import {
-  Copy as Restore, Gauge, Home, LayoutGrid, Minus, MonitorUp, Palette, PanelLeftClose, PanelLeftOpen, Settings, Square, Stethoscope, X,
+  Copy as Restore, Gauge, Home, Sparkles, LayoutGrid, Minus, MonitorUp, Palette, PanelLeftClose, PanelLeftOpen, Settings, Square, Stethoscope, X,
 } from "lucide-react"
 import { invoke, isElectron, on } from "@/shared/bridge"
 import { useSharePublic } from "@/shared/hooks"
@@ -15,6 +15,7 @@ const LOADERS: Record<Page, () => Promise<{ default: () => React.JSX.Element }>>
   widgets: () => import("./pages/Widgets"),
   notch: () => import("./pages/NotchPage"),
   share: () => import("./pages/Share"),
+  assistant: () => import("./pages/AssistantPage"),
   personalize: () => import("./pages/Personalize"),
   settings: () => import("./pages/Settings"),
   diagnostics: () => import("./pages/Diagnostics"),
@@ -28,6 +29,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     { id: "widgets", label: "Widgets", icon: LayoutGrid },
     { id: "notch", label: "Notch", icon: Gauge },
     { id: "share", label: "Transmissão", icon: MonitorUp },
+    { id: "assistant", label: "Aureon Intelligence", icon: Sparkles },
   ] },
   { title: "Sistema", items: [
     { id: "personalize", label: "Personalização", icon: Palette },
@@ -37,7 +39,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
 ]
 const ALL = GROUPS.flatMap((g) => g.items)
 /** nomes curtos para a barra inferior (telas estreitas) */
-const SHORT: Partial<Record<Page, string>> = { share: "Transmitir", personalize: "Visual", settings: "Ajustes", diagnostics: "Diagnóst." }
+const SHORT: Partial<Record<Page, string>> = { assistant: "IA", share: "Transmitir", personalize: "Visual", settings: "Ajustes", diagnostics: "Diagnóst." }
 const NAME = Object.fromEntries(ALL.map((n) => [n.id, n.label])) as Record<Page, string>
 
 const read = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }

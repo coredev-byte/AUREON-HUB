@@ -24,6 +24,7 @@ export default defineConfig({
         index: path.resolve(__dirname, "index.html"),
         notch: path.resolve(__dirname, "notch.html"),
         widgets: path.resolve(__dirname, "widgets.html"),
+        assistant: path.resolve(__dirname, "assistant.html"),
       },
     },
   },

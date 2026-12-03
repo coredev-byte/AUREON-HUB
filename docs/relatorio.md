@@ -5,6 +5,18 @@
 
 
 
+## 0.8.0 (pedido do usuário: uma IA que conversa com você, tipo Apple Intelligence, grátis e com voz boa)
+
+**Aureon Intelligence**: atalho próprio (padrão Ctrl+Alt+A, não substitui atalhos do Windows) abre, no monitor do mouse, um brilho colorido animado nas bordas da tela e uma caixinha de conversa no canto (digitar ou falar). A resposta chega aos pedaços e, frase por frase, vira voz enquanto o resto ainda está chegando. Esc, X ou clicar fora fecham. Nova página "Aureon Intelligence" no app.
+
+- **Cérebro, sempre grátis, à escolha**: Ollama (no PC, sem limite, nada sai do computador; botão para baixar o modelo, padrão gemma3:4b), Groq ou Google Gemini (nuvem, plano grátis com chave pessoal). As chaves ficam cifradas pelo Windows (safeStorage) num arquivo à parte, nunca no estado nem nas páginas. Erros explicados: Ollama fechado, modelo não baixado, chave recusada, limite grátis esgotado.
+- **Voz**: Piper com a voz neural pt-BR "faber" (natural, no PC, ~80 MB uma vez) ou a voz do Windows como reserva; velocidade ajustável; falar sempre, só quando a pergunta foi falada, ou nunca. Markdown, links e emojis são tirados antes de falar.
+- **Ouvir**: whisper.cpp (modelo base, ~150 MB uma vez, offline depois). O microfone grava em 16 kHz e para sozinho ~1,2 s depois de você terminar de falar; o brilho reage ao volume da voz.
+- **Segurança dos downloads**: endereços fixos (GitHub dos projetos Piper e whisper.cpp, Hugging Face) e SHA-256 conferido antes de usar; arquivo que não confere é apagado e nada é instalado.
+
+Verificação: lint, 94 testes unitários (7 novos: Ollama em pedaços, Groq/Gemini com chave cifrada e erros 401/429, Ollama fechado, download adulterado recusado, texto para voz, configurações), teste de ponta a ponta no Electron com um Ollama simulado (pergunta enviada com as instruções da Aureon, resposta aparecendo), Electron sem erros, clique real no notch e transmissão ponta a ponta.
+Não verificado aqui: Piper e whisper.cpp rodando de verdade (são programas do Windows; os endereços e SHA-256 foram conferidos baixando os arquivos).
+
 ## 0.7.3 (pedido do usuário: o notch também translúcido, como no vídeo)
 
 - Novo fundo **Vidro** para o notch, em **Notch › Aparência › Fundo** e em **Personalização › Notch › Fundo**. O notch fechado e o painel aberto passam a mostrar o papel de parede desfocado por trás, com uma película escura por cima para o texto branco continuar legível.
