@@ -4,9 +4,10 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Mic, Plus, Send, Square, X } from "lucide-react"
 import { invoke, on } from "@/shared/bridge"
-import { useSection } from "@/shared/state"
+import { patch, useSection } from "@/shared/state"
 import { useTheme } from "@/shared/theme"
 import { record, type Recording } from "./recorder"
+import { extractName } from "./name.ts"
 
 type Phase = "idle" | "listening" | "transcribing" | "thinking" | "speaking"
 interface Msg { role: "user" | "assistant"; content: string }
@@ -52,6 +53,9 @@ export function AssistantApp() {
   const runId = useRef(0)
   const historyRef = useRef(history)
   historyRef.current = history
+  const naming = useRef(false)
+  const [slow, setSlow] = useState(false)
+  const name = cfg?.userName ?? ""
 
   const stopAll = useCallback(() => {
     runId.current++
@@ -88,9 +92,24 @@ export function AssistantApp() {
   const ask = useCallback(async (q: string, spoken: boolean) => {
     const question = q.trim()
     if (!question) return
+    if (naming.current) {
+      // resposta para "como você quer que eu te chame?"
+      const n = extractName(question)
+      const id = ++runId.current
+      setText(""); setQuestion(question); setError("")
+      if (!n) { setAnswer("Não peguei o nome. Pode repetir só o nome?"); return }
+      naming.current = false
+      void patch("assistant", { userName: n })
+      const reply = `Prazer, ${n}! Pode me perguntar o que quiser.`
+      setAnswer(reply)
+      if (cfg?.voice !== "off") { say(reply, id); await queue.current; if (id === runId.current) setPhase("idle") }
+      return
+    }
     const id = ++runId.current
     setError(""); setQuestion(question); setAnswer(""); setText("")
     setPhase("thinking")
+    setSlow(false)
+    const slowTimer = setTimeout(() => { if (id === runId.current) setSlow(true) }, 4000)
     const msgs: Msg[] = [...historyRef.current, { role: "user", content: question }]
     const speak = cfg?.voice !== "off" && (cfg?.speakReplies === "always" || (cfg?.speakReplies === "voice" && spoken))
     let full = "", pending = ""
@@ -98,6 +117,7 @@ export function AssistantApp() {
       if (id !== runId.current) return
       full += d
       setAnswer(full)
+      setSlow(false)
       if (speak) { pending += d; const [done, rest] = takeSentences(pending, false); pending = rest; done.forEach((s) => say(s, id)) }
     })
     try {
@@ -113,9 +133,10 @@ export function AssistantApp() {
       if (id !== runId.current) return
       setError(String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""))
       setPhase("idle")
-    } finally { off() }
+    } finally { off(); clearTimeout(slowTimer); setSlow(false) }
   }, [cfg?.voice, cfg?.speakReplies, say])
 
+  const listenRef = useRef<() => Promise<void>>(async () => {})
   const listen = useCallback(async () => {
     if (phase === "listening") { rec.current?.stop(); return }
     stopAll()
@@ -142,14 +163,30 @@ export function AssistantApp() {
       setError(/Permission|NotAllowed|denied/i.test(msg) ? "O Windows não liberou o microfone. Veja em Configurações › Privacidade › Microfone." : msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""))
     }
   }, [phase, ask, stopAll])
+  listenRef.current = listen
 
   // abrir (atalho) e fechar (clicou fora)
+  /** primeira vez: cumprimenta e pergunta, em voz, como a pessoa quer ser chamada (depois ouve a resposta) */
+  const askName = useCallback(async () => {
+    naming.current = true
+    const id = ++runId.current
+    const hello = "Oi! Eu sou a Aureon. Como você quer que eu te chame?"
+    setQuestion(""); setAnswer(hello); setHistory([])
+    if (cfg?.voice !== "off") { say(hello, id); await queue.current }
+    if (id !== runId.current) return
+    setPhase("idle")
+    const st = await invoke("assistant:status").catch(() => null)
+    if (st?.hearing && id === runId.current) void listenRef.current()
+    else requestAnimationFrame(() => input.current?.focus())
+  }, [cfg?.voice, say])
+
   useEffect(() => on("assistant:open", (o: { listen?: boolean; text?: string }) => {
     setShown(true); setLeaving(false); setError("")
     requestAnimationFrame(() => input.current?.focus())
-    if (o?.text) void ask(o.text, false)
+    if (!name && !o?.text) void askName()
+    else if (o?.text) void ask(o.text, false)
     else if (o?.listen) void listen()
-  }), [ask, listen])
+  }), [ask, listen, askName, name])
   useEffect(() => on("assistant:close", () => close()), [close])
   useEffect(() => { void invoke("assistant:status").then((s: { hearing: boolean }) => setHearing(!!s?.hearing)).catch(() => {}) }, [shown])
 
@@ -192,7 +229,7 @@ export function AssistantApp() {
           </div>
         )}
         <form className="ai-input" onSubmit={(e) => { e.preventDefault(); void ask(text, false) }}>
-          <input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder={phase === "listening" ? "Ouvindo… fale à vontade" : "Pergunte à Aureon…"}
+          <input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder={phase === "listening" ? "Ouvindo… fale à vontade" : naming.current ? "Seu nome…" : name ? `Oi, ${name}! Pergunte à Aureon…` : "Pergunte à Aureon…"}
             aria-label="Pergunta" spellCheck={false} disabled={phase === "listening" || phase === "transcribing"} />
           {busy || phase === "speaking"
             ? <button type="button" className="ai-btn" aria-label="Parar" title="Parar" onClick={() => { stopAll(); setPhase("idle") }}><Square size={13} fill="currentColor" /></button>
@@ -204,7 +241,7 @@ export function AssistantApp() {
                   <Mic size={15} />
                 </button>}
         </form>
-        {phase !== "idle" && <div className="ai-status">{STATUS[phase]}</div>}
+        {phase !== "idle" && <div className="ai-status">{phase === "thinking" && slow ? (cfg.provider === "ollama" ? "Carregando o modelo no PC… a primeira resposta demora mais." : "A IA está demorando um pouco…") : STATUS[phase]}</div>}
       </div>
     </div>
   )

@@ -5,6 +5,16 @@
 
 
 
+## 0.8.1 (pedido do usuário: as IAs não respondiam; perguntar em voz como quer ser chamado)
+
+- **IAs sem resposta**: a conversa usava o cliente de rede do Electron (net.fetch) para ler as respostas em pedaços; os testes simulavam a rede e não pegavam isso. Agora usa o fetch do Node, e há testes com servidores HTTP de verdade (respostas cortadas no meio, Ollama e formato Groq/Gemini).
+- **Nunca fica parada**: sem nada da IA em 45 s (Ollama: 120 s), para e explica; erros da nuvem mostram o motivo enviado pelo serviço; resposta vazia é avisada. No Ollama, depois de 4 s aparece "Carregando o modelo no PC…".
+- **Testar a IA**: botão na página que manda uma pergunta curta à IA escolhida e mostra a resposta ou o erro exato.
+- **Nome**: na primeira vez que abre, a Aureon cumprimenta e pergunta em voz como a pessoa quer ser chamada e já ouve a resposta (ou espera digitar). Entende "pode me chamar de…", "meu nome é…", "eu sou…". O nome vai para as instruções da IA e para a caixinha ("Oi, Gabriel!"); dá para trocar ou pedir para perguntar de novo na página.
+- A janela não fecha mais se outro programa roubar o foco no instante em que ela abre.
+
+Verificação: lint, 97 testes unitários (3 novos: rede de verdade, IA que não responde, nome), Electron sem erros, ponta a ponta com Ollama simulado (pergunta e resposta; primeira abertura perguntando o nome).
+
 ## 0.8.0 (pedido do usuário: uma IA que conversa com você, tipo Apple Intelligence, grátis e com voz boa)
 
 **Aureon Intelligence**: atalho próprio (padrão Ctrl+Alt+A, não substitui atalhos do Windows) abre, no monitor do mouse, um brilho colorido animado nas bordas da tela e uma caixinha de conversa no canto (digitar ou falar). A resposta chega aos pedaços e, frase por frase, vira voz enquanto o resto ainda está chegando. Esc, X ou clicar fora fecham. Nova página "Aureon Intelligence" no app.

@@ -9,6 +9,7 @@ function createAssistantWindow() {
   let win = null
   let ready = false
   let pending = null
+  let openedAt = 0
 
   function make() {
     win = new BrowserWindow({
@@ -22,7 +23,8 @@ function createAssistantWindow() {
     windows.load(win, "assistant")
     win.webContents.once("did-finish-load", () => { ready = true; if (pending) { send(pending); pending = null } })
     // clicou em outro lugar: a conversa sai de cena
-    win.on("blur", () => { if (win && !win.isDestroyed() && win.isVisible()) win.webContents.send("assistant:close") })
+    // (no primeiro instante depois de abrir, outro programa pode roubar o foco: isso não fecha a conversa)
+    win.on("blur", () => { if (win && !win.isDestroyed() && win.isVisible() && Date.now() - openedAt > 800) win.webContents.send("assistant:close") })
     win.on("closed", () => { win = null; ready = false })
   }
 
@@ -31,6 +33,7 @@ function createAssistantWindow() {
   function open(opts = {}) {
     if (!win || win.isDestroyed()) make()
     const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    openedAt = Date.now()
     win.setBounds(d.bounds)
     win.showInactive()
     win.focus()

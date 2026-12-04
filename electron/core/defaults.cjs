@@ -93,6 +93,8 @@ const DEFAULTS = {
     voiceSpeed: 1,
     /** abrir já ouvindo (sem precisar clicar no microfone) */
     listenOnOpen: false,
+    /** como a pessoa quer ser chamada (perguntado em voz na primeira vez que ela abre) */
+    userName: "",
   },
 }
 
@@ -185,6 +187,7 @@ function sanitize(section, v) {
     out.voiceSpeed = clamp(out.voiceSpeed, 0.7, 1.4, 1)
     for (const k of ["ollamaModel", "groqModel", "geminiModel"]) if (!/^[a-z0-9._:\/-]{2,80}$/i.test(out[k])) out[k] = d[k]
     out.shortcut = str(out.shortcut, 60)
+    out.userName = str(out.userName, 40).replace(/[^\p{L}\p{N} '-]/gu, "").trim()
   }
   if (section === "share") {
     if (!["auto", "eco", "balanced", "quality"].includes(out.quality)) out.quality = "auto"

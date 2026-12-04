@@ -170,6 +170,7 @@ function registerIpc() {
   h("assistant:setKey", need("main"), (_e, provider, key) => assistant.setKey(String(provider), String(key || "")))
   h("assistant:install", need("main"), (_e, what) => assistant.install(String(what)))
   h("assistant:pull", need("main"), (_e, model) => assistant.ollamaPull(String(model)))
+  h("assistant:test", need("main"), () => assistant.chat([{ role: "user", content: "Diga só: tudo certo, estou funcionando." }], () => {}))
   h("wallpaper:refresh", any, () => wallpaper.refresh())
   // widgets portados do Widgy: texto de URLs públicas (pelo principal, com limites), esportes, times e Valorant
   h("net:text", any, (_e, url) => fetchSafeText(net.fetch.bind(net), String(url || "")))
@@ -276,7 +277,8 @@ app.whenReady().then(() => {
   capture = createCapture()
   assistant = createAssistant({
     dir: require("node:path").join(process.env.AUREON_DATA_DIR || app.getPath("userData"), "assistant"),
-    safeStorage, fetchImpl: net.fetch.bind(net), broadcast, getSettings: () => state().assistant,
+    // cliente de rede do Node: lê respostas em pedaços (streaming) de forma confiável
+    safeStorage, fetchImpl: globalThis.fetch, broadcast, getSettings: () => state().assistant,
   })
   assistantWin = createAssistantWindow()
   monitor = createMonitor({
@@ -327,7 +329,7 @@ app.whenReady().then(() => {
   tray.on("click", () => showMain())
   updateTray()
   // teste automatizado: abre a Aureon Intelligence já com uma pergunta
-  if (SMOKE && process.env.AUREON_TEST_ASSISTANT) setTimeout(() => assistantWin.open({ text: process.env.AUREON_TEST_ASSISTANT }), 2500)
+  if (SMOKE && process.env.AUREON_TEST_ASSISTANT) setTimeout(() => assistantWin.open(process.env.AUREON_TEST_ASSISTANT === "@abrir" ? {} : { text: process.env.AUREON_TEST_ASSISTANT }), 2500)
   if (SMOKE) require("./core/smoke.cjs").run({ app, BrowserWindow, store, out: process.env.AUREON_SMOKE_OUT })
 })
 

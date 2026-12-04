@@ -57,6 +57,8 @@ export default function AssistantPage() {
   const [prog, setProg] = useState<Record<string, Progress>>({})
   const [err, setErr] = useState("")
   const [testing, setTesting] = useState(false)
+  const [aiTest, setAiTest] = useState<{ ok: boolean; text: string } | null>(null)
+  const [aiTesting, setAiTesting] = useState(false)
   const audio = useRef<HTMLAudioElement | null>(null)
   const refresh = useCallback(() => { void invoke("assistant:status").then(setSt).catch(() => {}) }, [])
   useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t) }, [refresh])
@@ -75,6 +77,13 @@ export default function AssistantPage() {
       const url: string | null = await invoke("assistant:speak", "Oi! Eu sou a Aureon. Pode falar comigo quando quiser.")
       if (url) { audio.current?.pause(); audio.current = new Audio(url); await audio.current.play() }
     } catch (e) { setErr(clean(e)) } finally { setTesting(false) }
+  }
+
+  const testAi = async () => {
+    setAiTesting(true); setAiTest(null)
+    try { const t: string = await invoke("assistant:test"); setAiTest({ ok: true, text: t.trim() }) }
+    catch (e) { setAiTest({ ok: false, text: clean(e) }) }
+    finally { setAiTesting(false) }
   }
 
   const ollamaModels = st?.models.ollama ?? ["gemma3:4b", "llama3.2:3b", "qwen2.5:7b"]
@@ -96,14 +105,24 @@ export default function AssistantPage() {
             { value: "CommandOrControl+Alt+I", label: "Ctrl + Alt + I" },
           ]} />
         </Setting>
+        <Setting title="Como ela te chama" desc={a.userName ? "Ela usa esse nome nas conversas." : "Na primeira vez que abrir, ela pergunta em voz."}>
+          <div className="row" style={{ gap: 6 }}>
+            <input className="field" style={{ width: 200 }} defaultValue={a.userName} key={a.userName} placeholder="Seu nome" aria-label="Seu nome"
+              onBlur={(e) => set({ userName: e.target.value.trim().slice(0, 40) })} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur() }} />
+            {a.userName && <button type="button" className="btn btn-ghost btn-sm" title="Ela pergunta de novo na próxima vez" onClick={() => set({ userName: "" })}>Perguntar de novo</button>}
+          </div>
+        </Setting>
         <Setting title="Abrir já ouvindo" desc="Ao apertar o atalho, ela já começa a escutar (sem clicar no microfone)."><Switch label="Abrir já ouvindo" checked={a.listenOnOpen} onChange={(v) => set({ listenOnOpen: v })} /></Setting>
       </Section>
 
       <Section title="Cérebro (a IA que responde)" desc="Todas as opções são grátis. No PC: sem limite e nada sai do computador. Na nuvem: mais rápido e mais esperto, com um limite diário grátis.">
         <Setting title="Quem responde">
-          <Segmented label="IA" value={a.provider} onChange={(v) => set({ provider: v })} options={[
+          <Segmented label="IA" value={a.provider} onChange={(v) => { set({ provider: v }); setAiTest(null) }} options={[
             { value: "ollama", label: "No PC (Ollama)" }, { value: "groq", label: "Groq" }, { value: "gemini", label: "Gemini" },
           ]} />
+        </Setting>
+        <Setting title="Testar a IA" desc={aiTest ? <span style={{ color: aiTest.ok ? "var(--ok)" : "var(--bad)" }}>{aiTest.ok ? "Respondeu: " : "Não funcionou: "}{aiTest.text}</span> : "Manda uma pergunta curta para a IA escolhida e mostra a resposta ou o erro exato."}>
+          <button type="button" className="btn btn-sm" disabled={aiTesting} onClick={() => void testAi()}>{aiTesting ? "Testando…" : <><Play size={13} />Testar</>}</button>
         </Setting>
         {a.provider === "ollama" && <>
           <Setting title="Ollama" desc={st?.ollama.running ? `Aberto · ${st.ollama.models.length} modelo(s) baixado(s).` : "Não encontrado. Instale (grátis) e deixe aberto; ele fica perto do relógio do Windows."}>

@@ -12,7 +12,7 @@ const INVOKE = new Set([
   "app:open", "app:info", "app:metrics", "app:external", "app:quit", "win:cmd",
   "update:get", "update:check", "update:download", "update:install",
   "net:text", "sports:get", "sports:teams", "sports:standings", "sports:basket", "sports:f1", "sports:match", "team:search", "team:card", "valorant:agent", "sysaudio:viz", "sysaudio:start", "sysaudio:stop", "wallpaper:get", "wallpaper:refresh",
-  "assistant:status", "assistant:ask", "assistant:stop", "assistant:speak", "assistant:transcribe", "assistant:interactive", "assistant:hide", "assistant:open", "assistant:setKey", "assistant:install", "assistant:pull",
+  "assistant:status", "assistant:ask", "assistant:stop", "assistant:speak", "assistant:transcribe", "assistant:interactive", "assistant:hide", "assistant:open", "assistant:setKey", "assistant:install", "assistant:pull", "assistant:test",
 ])
 const EVENTS = new Set([
   "store:changed", "media:state", "system:state", "weather:state", "games:state", "fs:state",

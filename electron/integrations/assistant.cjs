@@ -34,13 +34,15 @@ const PARTS = {
   ],
 }
 
-const SYSTEM_PROMPT = (now) =>
+const SYSTEM_PROMPT = (now, name) =>
   `Você é a Aureon, a assistente do Aureon Hub no Windows. Responda sempre em português do Brasil, de forma natural, ` +
   `curta e direta (até 3 frases), a não ser que peçam detalhes ou uma lista. Sua resposta pode ser lida em voz alta: ` +
   `evite markdown, tabelas e emojis. Se não souber algo atual, diga que não tem acesso à internet em tempo real. ` +
-  `Agora é ${now}.`
+  `Agora é ${now}.` + (name ? ` A pessoa com quem você fala prefere ser chamada de ${name}; use o nome de vez em quando, com naturalidade.` : "")
 
-function createAssistant({ dir, safeStorage, platform = process.platform, fetchImpl = globalThis.fetch, broadcast = () => {}, getSettings = () => ({}) }) {
+function createAssistant({ dir, safeStorage, platform = process.platform, fetchImpl = globalThis.fetch, broadcast = () => {}, getSettings = () => ({}), urls = {} }) {
+  const ollamaUrl = urls.ollama || OLLAMA
+  const cloudUrl = (p) => urls[p] || CLOUD[p].url
   const tools = path.join(dir, "tools")
   const keysFile = path.join(dir, "keys.json")
   let busy = null // download em andamento
@@ -137,7 +139,7 @@ function createAssistant({ dir, safeStorage, platform = process.platform, fetchI
   // ── Ollama (no próprio PC) ──
   async function ollamaInfo() {
     try {
-      const r = await fetchImpl(OLLAMA + "/api/tags", { signal: AbortSignal.timeout(1500) })
+      const r = await fetchImpl(ollamaUrl + "/api/tags", { signal: AbortSignal.timeout(1500) })
       if (!r.ok) return { running: false, models: [] }
       const j = await r.json()
       return { running: true, models: (j.models || []).map((m) => m.name) }
@@ -149,7 +151,7 @@ function createAssistant({ dir, safeStorage, platform = process.platform, fetchI
     if (busy) throw new Error("Já tem um download em andamento")
     busy = "ollama"
     try {
-      const r = await fetchImpl(OLLAMA + "/api/pull", { method: "POST", body: JSON.stringify({ model, stream: true }) })
+      const r = await fetchImpl(ollamaUrl + "/api/pull", { method: "POST", body: JSON.stringify({ model, stream: true }) })
       if (!r.ok || !r.body) throw new Error("O Ollama não respondeu. Ele está instalado e aberto?")
       for await (const line of lines(r.body)) {
         let j; try { j = JSON.parse(line) } catch { continue }
@@ -178,24 +180,30 @@ function createAssistant({ dir, safeStorage, platform = process.platform, fetchI
     const s = getSettings()
     const provider = s.provider || "ollama"
     const now = new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" })
-    const msgs = [{ role: "system", content: SYSTEM_PROMPT(now) }, ...sanitizeHistory(history)]
+    const name = String(s.userName || "").replace(/[^\p{L}\p{N} '-]/gu, "").slice(0, 40).trim()
+    const msgs = [{ role: "system", content: SYSTEM_PROMPT(now, name) }, ...sanitizeHistory(history)]
     chatAbort?.abort()
     const ctl = new AbortController()
     chatAbort = ctl
     let text = ""
-    const push = (d) => { if (d) { text += d; onDelta(d) } }
+    // sem nada da IA por muito tempo: para e explica (em vez de ficar esperando para sempre)
+    let timedOut = false
+    let timer = null
+    const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => { timedOut = true; ctl.abort() }, ms) }
+    arm(provider === "ollama" ? 120000 : 45000)
+    const push = (d) => { arm(30000); if (d) { text += d; onDelta(d) } }
     try {
       if (provider === "ollama") {
         const model = s.ollamaModel || MODELS.ollama[0]
         let r
-        try { r = await fetchImpl(OLLAMA + "/api/chat", { method: "POST", signal: ctl.signal, body: JSON.stringify({ model, messages: msgs, stream: true }) }) }
+        try { r = await fetchImpl(ollamaUrl + "/api/chat", { method: "POST", signal: ctl.signal, body: JSON.stringify({ model, messages: msgs, stream: true }) }) }
         catch (e) { if (ctl.signal.aborted) throw e; throw new Error("O Ollama não está aberto. Instale/abra o Ollama ou escolha Groq/Gemini em Aureon Intelligence.") }
         if (r.status === 404) throw new Error(`O modelo ${model} não está baixado. Baixe em Aureon Intelligence.`)
         if (!r.ok || !r.body) throw new Error(`O Ollama respondeu com erro (${r.status}).`)
         for await (const line of lines(r.body)) {
           let j; try { j = JSON.parse(line) } catch { continue }
-          if (j.error) throw new Error(j.error)
-          push(j.message?.content)
+          if (j.error) throw new Error("Ollama: " + j.error)
+          push(j.message?.content || "")
         }
       } else {
         const cfg = CLOUD[provider]
@@ -203,24 +211,33 @@ function createAssistant({ dir, safeStorage, platform = process.platform, fetchI
         const key = getKey(provider)
         if (!key) throw new Error(`Falta a chave grátis do ${cfg.name}. Cole em Aureon Intelligence.`)
         const model = (provider === "groq" ? s.groqModel : s.geminiModel) || MODELS[provider][0]
-        const r = await fetchImpl(cfg.url, {
+        const r = await fetchImpl(cloudUrl(provider), {
           method: "POST", signal: ctl.signal,
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
           body: JSON.stringify({ model, messages: msgs, stream: true, temperature: 0.6 }),
         })
         if (r.status === 401 || r.status === 403) throw new Error(`A chave do ${cfg.name} foi recusada. Confira em Aureon Intelligence.`)
         if (r.status === 429) throw new Error(`O limite grátis do ${cfg.name} acabou por agora. Tente daqui a pouco ou troque de IA.`)
-        if (!r.ok || !r.body) throw new Error(`${cfg.name} respondeu com erro (${r.status}).`)
+        if (!r.ok || !r.body) {
+          let detail = ""
+          try { const j = await r.json(); detail = j?.error?.message || j?.[0]?.error?.message || "" } catch { /* sem detalhe */ }
+          throw new Error(`${cfg.name} respondeu com erro (${r.status})${detail ? ": " + String(detail).slice(0, 160) : ""}.`)
+        }
         for await (const line of lines(r.body)) {
           if (!line.startsWith("data:")) continue
           const data = line.slice(5).trim()
           if (data === "[DONE]") break
           let j; try { j = JSON.parse(data) } catch { continue }
-          push(j.choices?.[0]?.delta?.content)
+          if (j.error) throw new Error(`${cfg.name}: ${String(j.error.message || j.error).slice(0, 160)}`)
+          push(j.choices?.[0]?.delta?.content || "")
         }
       }
+      if (!text.trim()) throw new Error("A IA respondeu vazio. Tente de novo ou troque de modelo.")
       return text
-    } finally { if (chatAbort === ctl) chatAbort = null }
+    } catch (e) {
+      if (timedOut) throw new Error(provider === "ollama" ? "O Ollama demorou demais para responder. O modelo pode ser pesado para este PC: tente um mais leve (llama3.2:3b)." : "A IA demorou demais para responder. Confira a internet e tente de novo.")
+      throw e
+    } finally { clearTimeout(timer); if (chatAbort === ctl) chatAbort = null }
   }
   function stop() { chatAbort?.abort(); chatAbort = null }
 
@@ -281,7 +298,7 @@ function cleanForSpeech(text) {
 async function* lines(body) {
   let buf = ""
   for await (const chunk of body) {
-    buf += Buffer.from(chunk).toString("utf8")
+    buf += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
     let i
     while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) yield l }
   }

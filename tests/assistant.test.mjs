@@ -121,3 +121,61 @@ test("configurações do assistente: padrões e valores inválidos", () => {
   assert.equal(bad.voiceSpeed, 1.4)
   assert.equal(bad.ollamaModel, DEFAULTS.assistant.ollamaModel)
 })
+
+// ── rede de verdade (sem simular o fetch): o mesmo cliente que o app usa lendo respostas em pedaços ──
+import http from "node:http"
+import { extractName } from "../src/assistant/name.ts"
+
+function server(handler) {
+  return new Promise((resolve) => { const s = http.createServer(handler); s.listen(0, "127.0.0.1", () => resolve(s)) })
+}
+
+test("rede de verdade: Ollama e Groq em pedaços, com o fetch do Node", async () => {
+  const s = await server((req, res) => {
+    let body = ""
+    req.on("data", (d) => (body += d))
+    req.on("end", async () => {
+      if (req.url === "/api/chat") {
+        res.writeHead(200, { "Content-Type": "application/x-ndjson" })
+        // uma linha cortada no meio entre dois pedaços
+        res.write('{"message":{"content":"Oi, Gab'); await new Promise((r) => setTimeout(r, 30))
+        res.write('riel!"}}\n{"message":{"content":" Tudo certo."}}\n'); await new Promise((r) => setTimeout(r, 30))
+        res.end('{"done":true}\n')
+      } else {
+        assert.equal(req.headers.authorization, "Bearer chave-ok")
+        assert.match(JSON.parse(body).messages[0].content, /chamada de Gabriel/)
+        res.writeHead(200, { "Content-Type": "text/event-stream" })
+        res.write('data: {"choices":[{"delta":{"content":"Funcio'); await new Promise((r) => setTimeout(r, 30))
+        res.end('nando"}}]}\n\ndata: {"choices":[{"delta":{"content":"!"}}]}\n\ndata: [DONE]\n\n')
+      }
+    })
+  })
+  const base = `http://127.0.0.1:${s.address().port}`
+  const settings = { provider: "ollama", userName: "Gabriel" }
+  const ai = createAssistant({ dir: tmp(), safeStorage, getSettings: () => settings, urls: { ollama: base, groq: base + "/v1/chat" } })
+  try {
+    const got = []
+    assert.equal(await ai.chat([{ role: "user", content: "oi" }], (d) => got.push(d)), "Oi, Gabriel! Tudo certo.")
+    assert.ok(got.length >= 2, "chegou aos pedaços")
+    settings.provider = "groq"
+    ai.setKey("groq", "chave-ok")
+    assert.equal(await ai.chat([{ role: "user", content: "oi" }], () => {}), "Funcionando!")
+  } finally { s.close() }
+})
+
+test("IA que não responde: para e explica (não fica esperando para sempre)", async () => {
+  const s = await server(() => { /* nunca responde */ })
+  const ai = createAssistant({ dir: tmp(), safeStorage, getSettings: () => ({ provider: "groq" }), urls: { groq: `http://127.0.0.1:${s.address().port}/x` } })
+  ai.setKey("groq", "k")
+  const t = setTimeout(() => ai.stop(), 300) // o limite real é 45 s; aqui só confere que parar funciona
+  try { await assert.rejects(ai.chat([{ role: "user", content: "oi" }], () => {})) } finally { clearTimeout(t); s.close() }
+})
+
+test("nome dito na primeira conversa", () => {
+  assert.equal(extractName("Pode me chamar de gabriel."), "Gabriel")
+  assert.equal(extractName("meu nome é Ana Clara"), "Ana Clara")
+  assert.equal(extractName("Oi, me chama de JOÃO"), "João")
+  assert.equal(extractName("eu sou o Pedro!"), "Pedro")
+  assert.equal(extractName("Gabriel"), "Gabriel")
+  assert.equal(extractName("???"), "")
+})
