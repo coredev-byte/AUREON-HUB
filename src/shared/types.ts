@@ -32,7 +32,7 @@ export interface ShareSettings { quality: "auto" | "eco" | "balanced" | "quality
 export interface AssistantSettings {
   enabled: boolean; shortcut: string; provider: "ollama" | "groq" | "gemini"
   ollamaModel: string; groqModel: string; geminiModel: string
-  voice: "piper" | "windows" | "off"; speakReplies: "voice" | "always" | "never"; voiceSpeed: number; listenOnOpen: boolean; userName: string; openMode: "greet" | "listen" | "quiet"; sounds: boolean
+  voice: "piper" | "windows" | "off"; speakReplies: "voice" | "always" | "never"; voiceSpeed: number; listenOnOpen: boolean; userName: string; openMode: "greet" | "listen" | "quiet"; sounds: boolean; actions: boolean
 }
 export interface AppState {
   settings: Settings; notch: NotchSettings; widgets: WidgetsSettings; profiles: { items: Profile[] }; share: ShareSettings; assistant: AssistantSettings

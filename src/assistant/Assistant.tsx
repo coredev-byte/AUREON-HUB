@@ -2,7 +2,7 @@
 // Fala: microfone → whisper.cpp (no PC) → texto. Resposta: a IA escolhida (Ollama, Groq ou Gemini) chega aos pedaços e,
 // frase por frase, vira voz (Piper ou a do Windows) enquanto o resto ainda está chegando.
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Mic, Plus, Send, Square, X } from "lucide-react"
+import { Check, Mic, Plus, Send, Square, X } from "lucide-react"
 import { invoke, on } from "@/shared/bridge"
 import { patch, useSection } from "@/shared/state"
 import { useTheme } from "@/shared/theme"
@@ -12,6 +12,7 @@ import { followLevel, playDone, playOpen } from "./sounds"
 
 type Phase = "idle" | "listening" | "transcribing" | "thinking" | "speaking"
 interface Msg { role: "user" | "assistant"; content: string }
+interface Done { ok: boolean; label: string }
 
 const PROVIDER = { ollama: "Ollama · no PC", groq: "Groq", gemini: "Gemini" } as const
 const STATUS: Record<Phase, string> = { idle: "", listening: "Ouvindo…", transcribing: "Entendendo…", thinking: "Pensando…", speaking: "Falando…" }
@@ -42,6 +43,7 @@ export function AssistantApp() {
   const [text, setText] = useState("")
   const [history, setHistory] = useState<Msg[]>([])
   const [answer, setAnswer] = useState("")
+  const [done, setDone] = useState<Done[]>([])
   const [question, setQuestion] = useState("")
   const [error, setError] = useState("")
   const [level, setLevel] = useState(0)
@@ -127,7 +129,7 @@ export function AssistantApp() {
       return
     }
     const id = ++runId.current
-    setError(""); setQuestion(question); setAnswer(""); setText("")
+    setError(""); setQuestion(question); setAnswer(""); setText(""); setDone([])
     setPhase("thinking")
     setSlow(false)
     const slowTimer = setTimeout(() => { if (id === runId.current) setSlow(true) }, 4000)
@@ -142,12 +144,23 @@ export function AssistantApp() {
       if (speak) { pending += d; const [done, rest] = takeSentences(pending, false); pending = rest; done.forEach((s) => say(s, id)) }
     })
     try {
-      const final: string = await invoke("assistant:ask", msgs)
+      const r: { text: string; actions: Done[] } = await invoke("assistant:ask", msgs)
       if (id !== runId.current) return
-      full = final || full
+      const streamed = full
+      full = r?.text || full
       setAnswer(full)
-      setHistory([...msgs, { role: "assistant", content: full }])
-      if (speak) { const [done] = takeSentences(pending, true); done.forEach((s) => say(s, id)) }
+      const acts = Array.isArray(r?.actions) ? r.actions : []
+      setDone(acts)
+      // a conversa guarda o que foi feito, para ela não repetir nem fingir que fez
+      const note = acts.length ? "\n(" + acts.map((a) => (a.ok ? "feito: " : "falhou: ") + a.label).join("; ") + ")" : ""
+      setHistory([...msgs, { role: "assistant", content: full + note }])
+      if (speak) {
+        // sem texto falado ainda (só ação): fala o resultado; e se a ação falhou, avisa em voz
+        const tail = streamed.trim() ? pending : full
+        const [rest] = takeSentences(tail, true); rest.forEach((s) => say(s, id))
+        const failed = acts.filter((a) => !a.ok)
+        if (failed.length && streamed.trim()) say(failed.map((a) => a.label).join(" "), id)
+      }
       await queue.current
       if (id === runId.current) setPhase("idle")
     } catch (e) {
@@ -193,7 +206,7 @@ export function AssistantApp() {
     naming.current = true
     const id = ++runId.current
     const hello = "Oi! Eu sou a Aureon. Como você quer que eu te chame?"
-    setQuestion(""); setAnswer(hello); setHistory([])
+    setQuestion(""); setAnswer(hello); setHistory([]); setDone([])
     if (cfg?.voice !== "off") { say(hello, id); await queue.current }
     if (id !== runId.current) return
     setPhase("idle")
@@ -208,7 +221,7 @@ export function AssistantApp() {
     const n = name.split(" ")[0]
     const options = [`Oi, ${n}! Em que posso ajudar?`, `Pode falar, ${n}.`, `Oi, ${n}! O que você precisa?`, `Tô aqui, ${n}. Pode falar.`]
     const hello = options[Math.floor(Math.random() * options.length)]
-    setQuestion(""); setAnswer(hello); setError("")
+    setQuestion(""); setAnswer(hello); setError(""); setDone([])
     if (cfg?.voice !== "off") { say(hello, id); await queue.current }
     if (id !== runId.current) return
     setPhase("idle")
@@ -262,7 +275,7 @@ export function AssistantApp() {
           <span className="ai-title">Aureon</span>
           <span className="ai-chip">{PROVIDER[cfg.provider]}</span>
           <span className="grow" />
-          {history.length > 0 && <button type="button" className="ai-icon" aria-label="Nova conversa" title="Nova conversa" onClick={() => { stopAll(); setHistory([]); setAnswer(""); setQuestion(""); setError(""); setPhase("idle") }}><Plus size={15} /></button>}
+          {history.length > 0 && <button type="button" className="ai-icon" aria-label="Nova conversa" title="Nova conversa" onClick={() => { stopAll(); setHistory([]); setAnswer(""); setQuestion(""); setError(""); setDone([]); setPhase("idle") }}><Plus size={15} /></button>}
           <button type="button" className="ai-icon" aria-label="Fechar" title="Fechar (Esc)" onClick={close}><X size={15} /></button>
         </div>
         {(question || answer || error || phase !== "idle") && (
@@ -270,6 +283,11 @@ export function AssistantApp() {
             {question && <div className="ai-q">{question}</div>}
             {answer && <div className="ai-a">{answer}{phase === "thinking" && <span className="ai-caret" />}</div>}
             {!answer && phase === "thinking" && <div className="ai-dots" aria-label="Pensando"><i /><i /><i /></div>}
+            {done.length > 0 && (
+              <div className="ai-done">
+                {done.map((a, i) => <span key={i} className={"ai-done-chip" + (a.ok ? "" : " ai-done-fail")}>{a.ok ? <Check size={12} /> : <X size={12} />}{a.label}</span>)}
+              </div>
+            )}
             {error && <div className="ai-err" role="alert">{error}</div>}
           </div>
         )}

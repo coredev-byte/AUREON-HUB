@@ -1,4 +1,5 @@
-import { Bell, Music2 } from "lucide-react"
+import { useEffect, useState } from "react"
+import { Bell, Music2, Plug, Unplug } from "lucide-react"
 import { invoke } from "@/shared/bridge"
 import { patch, useSection } from "@/shared/state"
 import { PageHead, Section, Segmented, Setting, Slider, Switch, Select } from "@/shared/ui"
@@ -53,6 +54,7 @@ export default function NotchPage() {
         <Setting title="Avisos" desc="Transmissão, pedidos para assistir e avisos do app. Pedidos e alertas aparecem mesmo silenciado."><Switch label="Avisos" checked={ns.notifications} onChange={(v) => set({ notifications: v })} /></Setting>
         <Setting title="Indicador sobre tela cheia" desc="Enquanto você transmite, uma pílula mínima (sem cliques) fica visível sobre jogos e vídeos em tela cheia."><Switch label="Indicador sobre tela cheia" checked={ns.fullscreenIndicator} onChange={(v) => set({ fullscreenIndicator: v })} /></Setting>
       </Section>
+      <ClaudeSection />
       <Section title="Aparência">
         <Setting title="Fundo" desc={s.notchColor === "glass" ? "Translúcido: o papel de parede aparece desfocado por trás do notch e do painel." : "Vidro deixa o notch e o painel translúcidos, como os widgets."}>
           <Segmented label="Fundo do notch" value={s.notchColor} onChange={(v) => void patch("settings", { notchColor: v })} options={[{ value: "black", label: "Preto" }, { value: "graphite", label: "Grafite" }, { value: "surface", label: "Do fundo" }, { value: "glass", label: "Vidro" }]} />
@@ -60,5 +62,34 @@ export default function NotchPage() {
         <Setting title="Tamanho"><Slider label="Tamanho" min={0.85} max={1.25} step={0.05} value={ns.scale} onChange={(v) => set({ scale: v })} format={(v) => Math.round(v * 100) + "%"} /></Setting>
       </Section>
     </div>
+  )
+}
+
+interface ClaudeStatus { installed: boolean; running: boolean; pending: number; settingsFile: string; available: boolean }
+
+/** pedidos de permissão do Claude Code respondidos no notch (só depois de conectar; desconectar tira tudo) */
+function ClaudeSection() {
+  const [st, setSt] = useState<ClaudeStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState("")
+  useEffect(() => { void invoke("claude:status").then(setSt).catch(() => setSt(null)) }, [])
+  const run = async (ch: "claude:connect" | "claude:disconnect") => {
+    setBusy(true); setErr("")
+    try { setSt(await invoke(ch)) } catch (e) { setErr(String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")) }
+    setBusy(false)
+  }
+  if (!st) return null
+  return (
+    <Section title="Claude Code" desc="Quando o Claude Code for pedir permissão no terminal (rodar um comando, editar um arquivo…), o pedido aparece no notch com Permitir e Negar. Sem resposta em 55 s, ou com o Aureon fechado, ele pergunta no terminal como sempre: nada é aprovado sozinho.">
+      <Setting title={st.installed ? "Conectado" : "Desconectado"}
+        desc={st.installed
+          ? <>O hook está em <span className="kbd">{st.settingsFile}</span> (backup ao lado, em <span className="kbd">settings.json.aureon-backup</span>). Vale para as próximas sessões do Claude Code.</>
+          : st.available ? "Conectar adiciona um hook PermissionRequest ao settings.json do seu usuário no Claude Code, com backup antes. O resto do arquivo não muda." : "Disponível só no Windows."}>
+        {st.installed
+          ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void run("claude:disconnect")}><Unplug size={13} />Desconectar</button>
+          : <button type="button" className="btn btn-sm btn-primary" disabled={busy || !st.available} onClick={() => void run("claude:connect")}><Plug size={13} />Conectar ao Claude Code</button>}
+      </Setting>
+      {err && <div className="tiny" role="alert" style={{ color: "var(--danger, #f2716b)", padding: "2px 0 6px" }}>{err}</div>}
+    </Section>
   )
 }

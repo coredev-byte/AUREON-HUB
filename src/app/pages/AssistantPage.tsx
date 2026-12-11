@@ -117,6 +117,9 @@ export default function AssistantPage() {
           <Segmented label="Ao abrir" value={a.openMode} onChange={(v) => set({ openMode: v })} options={[{ value: "greet", label: "Cumprimentar e ouvir" }, { value: "listen", label: "Só ouvir" }, { value: "quiet", label: "Só a caixinha" }]} />
         </Setting>
         <Setting title="Sons" desc="Um toque curto ao abrir e quando ela termina de ouvir."><Switch label="Sons da Aureon" checked={a.sounds} onChange={(v) => set({ sounds: v })} /></Setting>
+        <Setting title="Ações" desc="Ela pode abrir programas do Iniciar e sites (só https), pesquisar na web, tocar/pausar/pular a música, mudar o volume e criar lembretes no notch. Nada além disso: nenhum comando de terminal, nenhum arquivo.">
+          <Switch label="Aureon pode fazer coisas no PC" checked={a.actions} onChange={(v) => set({ actions: v })} />
+        </Setting>
       </Section>
 
       <Section title="Cérebro (a IA que responde)" desc="Todas as opções são grátis. No PC: sem limite e nada sai do computador. Na nuvem: mais rápido e mais esperto, com um limite diário grátis.">

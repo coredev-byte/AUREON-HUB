@@ -97,6 +97,8 @@ const DEFAULTS = {
     openMode: "greet",
     /** som curto ao abrir e ao terminar de ouvir */
     sounds: true,
+    /** ela pode fazer coisas: abrir programas e sites, pesquisar, música, volume, lembretes */
+    actions: true,
     /** como a pessoa quer ser chamada (perguntado em voz na primeira vez que ela abre) */
     userName: "",
   },

@@ -206,7 +206,7 @@ require("http").createServer((q, r) => { if (q.method === "GET") return r.end("o
   return spawns
 }
 
-test("voz rápida: o Piper abre uma vez e fala várias frases; ouvido pelo servidor do whisper", async () => {
+test("voz rápida: o Piper abre uma vez e fala várias frases; ouvido pelo servidor do whisper", { skip: process.platform === "win32" && "os programas de teste são scripts com #!, que o Windows não executa" }, async () => {
   const dir = tmp()
   const spawns = fakeTools(dir)
   const ai = createAssistant({ dir, safeStorage, platform: "linux", getSettings: () => ({ voice: "piper", voiceSpeed: 1, provider: "groq" }) })

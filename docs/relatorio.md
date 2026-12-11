@@ -5,6 +5,13 @@
 
 
 
+## 0.10.0 (sugestões aprovadas 5 e 7: a Aureon faz coisas; aprovar pedidos do Claude Code pelo notch)
+
+- **A Aureon faz coisas** (Ações, ligado por padrão, dá para desligar): abrir programas do Iniciar pelo nome ("abre o Spotify"), abrir sites (só https), pesquisar na web (notícias, clima, preços), tocar/pausar/próxima/anterior na música, volume exato, passo, mudo e som, e lembretes ("me lembra em 20 minutos…", "às 18:30…") que aparecem no notch e continuam valendo depois de reiniciar o app. A IA só pede da lista fechada; o pedido nunca aparece nem é falado, e o resultado aparece como um chip (✓ feito / ✗ não deu e por quê). Nada de terminal nem arquivos.
+- **Claude Code no notch**: em Notch → Claude Code, "Conectar" adiciona um hook `PermissionRequest` ao `~/.claude/settings.json` (backup antes; não mexe em mais nada; se o arquivo tiver erro, não mexe e avisa). Quando o Claude Code for pedir permissão, o notch mostra o que é ("Claude Code quer rodar um comando · projeto · npm test") com Permitir e Negar. Sem resposta em 55 s, ou com o Aureon fechado, o terminal pergunta como sempre: nada é aprovado sozinho. Só ouve em 127.0.0.1, com token novo a cada abertura, só aceita o clique do notch. "Desconectar" tira só o que é do Aureon.
+
+Verificação: lint, 116 testes (18 novos; o teste da voz rápida, que usa programas de teste de Linux, agora é pulado no Windows — era ele que barrou a publicação da 0.9.0, que sai junto nesta versão: ações escondidas no streaming, só https, volume só número, programas do Iniciar, lembretes no disco e no notch; ponte do Claude Code com Permitir, Negar, sem resposta, token errado, navegador, corpo grande, settings.json preservado e com erro), Electron sem erros, ponta a ponta com Ollama simulado pedindo um lembrete (chip na Aureon e aviso no notch na hora certa). Não deu para rodar aqui, por ser Windows: volume, abrir programas e o hook dentro do Claude Code de verdade.
+
 ## 0.9.0 (pedido do usuário: bugs/lentidão/widgets sumindo, notch desalinhado com orelhas de cor errada, IA de voz lenta, abertura com animação, som e apresentação)
 
 - **Widgets sumindo**: o detector de tela cheia achava que uma janela **maximizada** era tela cheia quando a barra do Windows está em "ocultar automaticamente" (o mod Carbono do Windhawk liga isso): a janela maximizada cobre o monitor inteiro e os widgets e o notch se escondiam. Janela maximizada não conta mais como tela cheia.

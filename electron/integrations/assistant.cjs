@@ -34,11 +34,13 @@ const PARTS = {
   ],
 }
 
-const SYSTEM_PROMPT = (now, name) =>
+const { ACTIONS_PROMPT } = require("./assistant-actions.cjs")
+const SYSTEM_PROMPT = (now, name, actions) =>
   `Você é a Aureon, a assistente do Aureon Hub no Windows. Responda sempre em português do Brasil, de forma natural, ` +
   `curta e direta (até 3 frases), a não ser que peçam detalhes ou uma lista. Sua resposta pode ser lida em voz alta: ` +
-  `evite markdown, tabelas e emojis. Se não souber algo atual, diga que não tem acesso à internet em tempo real. ` +
-  `Agora é ${now}.` + (name ? ` A pessoa com quem você fala prefere ser chamada de ${name}; use o nome de vez em quando, com naturalidade.` : "")
+  `evite markdown, tabelas e emojis. ` + (actions ? "" : `Se não souber algo atual, diga que não tem acesso à internet em tempo real. `) +
+  `Agora é ${now}.` + (name ? ` A pessoa com quem você fala prefere ser chamada de ${name}; use o nome de vez em quando, com naturalidade.` : "") +
+  (actions ? "\n\n" + ACTIONS_PROMPT : "")
 
 function createAssistant({ dir, safeStorage, platform = process.platform, fetchImpl = globalThis.fetch, broadcast = () => {}, getSettings = () => ({}), urls = {} }) {
   const ollamaUrl = urls.ollama || OLLAMA
@@ -181,7 +183,7 @@ function createAssistant({ dir, safeStorage, platform = process.platform, fetchI
     const provider = s.provider || "ollama"
     const now = new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" })
     const name = String(s.userName || "").replace(/[^\p{L}\p{N} '-]/gu, "").slice(0, 40).trim()
-    const msgs = [{ role: "system", content: SYSTEM_PROMPT(now, name) }, ...sanitizeHistory(history)]
+    const msgs = [{ role: "system", content: SYSTEM_PROMPT(now, name, s.actions !== false) }, ...sanitizeHistory(history)]
     chatAbort?.abort()
     const ctl = new AbortController()
     chatAbort = ctl

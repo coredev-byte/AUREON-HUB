@@ -8,6 +8,7 @@ const INVOKE = new Set([
   "weather:sub", "weather:unsub", "weather:refresh", "weather:search", "games:get", "fs:get",
   "share:sources", "share:select", "share:publish", "share:get", "share:command", "share:probe",
   "notify:push", "notify:list", "notify:dismiss", "notify:read", "notify:clear", "notify:action",
+  "claude:status", "claude:connect", "claude:disconnect",
   "notch:interactive", "notch:menu", "widgets:interactive", "widgets:drag-start", "widgets:drag-end", "widgets:drag-cancel",
   "app:open", "app:info", "app:metrics", "app:external", "app:quit", "win:cmd",
   "update:get", "update:check", "update:download", "update:install",

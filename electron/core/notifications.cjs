@@ -13,8 +13,8 @@ function clean(n) {
     body: s(n?.body, 200),
     image: typeof n?.image === "string" && /^data:image\/(png|jpe?g|webp);base64,/.test(n.image) && n.image.length < 400000 ? n.image : "",
     actions,
-    /** quem trata as ações ("main" = janela principal) */
-    target: n?.target === "main" ? "main" : "",
+    /** quem trata as ações ("main" = janela principal, "claude" = pedido de permissão do Claude Code) */
+    target: n?.target === "main" || n?.target === "claude" ? n.target : "",
     ref: s(n?.ref, 80),
     sticky: !!n?.sticky,
   }

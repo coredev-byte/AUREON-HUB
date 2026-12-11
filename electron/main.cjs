@@ -26,6 +26,8 @@ const sysaudio = require("./integrations/widgy/sysaudio.cjs")
 const { createWallpaper } = require("./integrations/wallpaper.cjs")
 const { createAssistant } = require("./integrations/assistant.cjs")
 const { createAssistantWindow } = require("./assistant/window.cjs")
+const { createActions, createActionFilter } = require("./integrations/assistant-actions.cjs")
+const { createClaudeBridge } = require("./integrations/claude-bridge.cjs")
 
 const SMOKE = process.env.AUREON_SMOKE === "1"
 if (!SMOKE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0) }
@@ -33,7 +35,7 @@ app.setAppUserModelId("com.aureon.hub")
 if (process.defaultApp) app.setAsDefaultProtocolClient("aureon", process.execPath, [path.resolve(process.argv[1])])
 else app.setAsDefaultProtocolClient("aureon")
 
-let store, notch, widgets, widgetDrag, monitor, notifications, capture, media, system, weather, games, updates, wallpaper, assistant, assistantWin
+let store, notch, widgets, widgetDrag, monitor, notifications, capture, media, system, weather, games, updates, wallpaper, assistant, assistantWin, aiActions, claude
 let mainWin = null, tray = null, quitting = false
 let shareState = { active: false }, blocker = null
 
@@ -159,7 +161,12 @@ function registerIpc() {
   h("assistant:status", talk, () => assistant.status())
   h("assistant:ask", need("assistant"), async (e, history) => {
     const to = e.sender
-    return assistant.chat(history, (d) => { if (!to.isDestroyed()) to.send("assistant:delta", d) })
+    // o pedido de ação ([[acao ...]]) nunca aparece nem é falado: sai do texto e vira a ação
+    const filter = createActionFilter()
+    await assistant.chat(history, (d) => { const v = filter.push(d); if (v && !to.isDestroyed()) to.send("assistant:delta", v) })
+    const { text, actions } = filter.finish()
+    const done = state().assistant.actions !== false && actions.length ? await aiActions.execute(actions) : []
+    return { text: text || (done.length ? done.map((a) => a.label).join(" ") : ""), actions: done }
   })
   h("assistant:stop", talk, () => assistant.stop())
   h("assistant:speak", talk, (_e, text) => (state().assistant.voice === "off" ? null : assistant.speak(String(text || ""))))
@@ -200,14 +207,21 @@ function registerIpc() {
   h("notify:dismiss", any, (_e, id) => notifications.dismiss(String(id)))
   h("notify:read", any, () => notifications.markRead())
   h("notify:clear", any, () => notifications.clear())
-  h("notify:action", any, (_e, id, action) => {
+  h("notify:action", any, (e, id, action) => {
     const n = notifications.find(String(id))
     if (!n || !n.actions.some((a) => a.id === action)) return false
+    // permissão do Claude Code só se responde por um clique no próprio notch
+    if (n.target === "claude" && windows.roleOf(e.sender) !== "notch") return false
     notifications.dismiss(n.id)
     if (n.target === "main") sendShareCommand(action === "accept" ? "admit" : action === "watch" ? "watch" : "deny", n.ref)
+    if (n.target === "claude") claude.decide(n.ref, action)
     if (action === "watch") showMain("share")
     return true
   })
+
+  h("claude:status", need("main"), () => claude.status())
+  h("claude:connect", need("main"), () => claude.install())
+  h("claude:disconnect", need("main"), () => claude.uninstall())
 
   h("notch:interactive", need("notch"), (e, on) => notch.setInteractive(e.sender, !!on))
   h("notch:menu", need("notch"), (e) => {
@@ -281,6 +295,16 @@ app.whenReady().then(() => {
     safeStorage, fetchImpl: globalThis.fetch, broadcast, getSettings: () => state().assistant,
   })
   assistantWin = createAssistantWindow()
+  aiActions = createActions({
+    dir: require("node:path").join(process.env.AUREON_DATA_DIR || app.getPath("userData"), "assistant"),
+    openExternal: (u) => shell.openExternal(u), media, notify: (n) => notifications.push(n),
+  })
+  claude = createClaudeBridge({
+    dir: process.env.AUREON_DATA_DIR || app.getPath("userData"),
+    home: process.env.AUREON_TEST_HOME || require("node:os").homedir(),
+    notify: (n) => notifications.push(n), dismissRef: (r) => notifications.dismissRef(r),
+  })
+  void claude.autoStart()
   monitor = createMonitor({
     screen,
     onChange: (fs) => {
@@ -338,7 +362,7 @@ app.on("window-all-closed", (e) => e.preventDefault())
 app.on("before-quit", () => {
   quitting = true
   globalShortcut.unregisterAll()
-  assistant?.dispose()
+  assistant?.dispose(); aiActions?.dispose(); void claude?.dispose()
   widgetDrag?.cancel(); monitor?.stop(); wallpaper?.stop(); media?.stop(); updates?.stop(); sysaudio.stop(); system?.stop(); weather?.stop()
   store?.flush()
 })

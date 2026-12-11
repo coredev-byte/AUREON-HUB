@@ -22,7 +22,7 @@ const DEFAULT_STATE: AppState = {
   widgets: { enabled: true, activeProfile: "padrao", hideFullscreen: true, editMode: false },
   profiles: { items: [{ id: "padrao", name: "Padrão", widgets: [] }] },
   share: { quality: "auto", resolution: "auto", audioMode: "all", audio: false, approval: true, preferHardware: true, name: "" },
-  assistant: { enabled: true, shortcut: "CommandOrControl+Alt+A", provider: "ollama", ollamaModel: "gemma3:4b", groqModel: "llama-3.3-70b-versatile", geminiModel: "gemini-2.5-flash", voice: "piper", speakReplies: "voice", voiceSpeed: 1, listenOnOpen: false, userName: "", openMode: "greet", sounds: true },
+  assistant: { enabled: true, shortcut: "CommandOrControl+Alt+A", provider: "ollama", ollamaModel: "gemma3:4b", groqModel: "llama-3.3-70b-versatile", geminiModel: "gemini-2.5-flash", voice: "piper", speakReplies: "voice", voiceSpeed: 1, listenOnOpen: false, userName: "", openMode: "greet", sounds: true, actions: true },
 }
 
 function browserBridge(): Native {
@@ -90,6 +90,7 @@ function browserBridge(): Native {
       if (n.target === "main") emit("share:command", { cmd: action === "accept" ? "admit" : action === "watch" ? "watch" : "deny", args: [n.ref] })
       return true
     },
+    "claude:status": () => ({ installed: false, running: false, pending: 0, settingsFile: "", available: false }),
     "notch:interactive": () => {}, "notch:menu": () => {}, "widgets:interactive": () => {},
     "app:open": (page: string, params: unknown) => { emit("nav", { page, params: params ?? {} }); return true },
     "app:info": () => ({ version: "dev", platform: "browser", electron: "", chrome: "", displays: [{ id: "0", label: "Navegador", bounds: { x: 0, y: 0, width: innerWidth, height: innerHeight }, workArea: { x: 0, y: 0, width: innerWidth, height: innerHeight }, scale: devicePixelRatio, primary: true }], display: "0" }),
