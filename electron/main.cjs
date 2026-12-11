@@ -128,7 +128,7 @@ function applyHotkey() {
   // Aureon Intelligence: atalho próprio (não substitui nenhum atalho do Windows)
   const a = state().assistant
   if (a.enabled && a.shortcut && a.shortcut !== s.hotkey) {
-    try { globalShortcut.register(a.shortcut, () => assistantWin.toggle({ listen: state().assistant.listenOnOpen })) } catch { /* combinação inválida ou já usada */ }
+    try { globalShortcut.register(a.shortcut, () => { if (!assistantWin.isOpen()) void assistant.warmup(); assistantWin.toggle({}) }) } catch { /* combinação inválida ou já usada */ }
   }
 }
 
@@ -166,7 +166,7 @@ function registerIpc() {
   h("assistant:transcribe", need("assistant"), (_e, wav) => assistant.transcribe(wav))
   h("assistant:interactive", need("assistant"), (_e, on) => assistantWin.interactive(!!on))
   h("assistant:hide", need("assistant"), () => assistantWin.hide())
-  h("assistant:open", need("main"), (_e, opts) => assistantWin.open(opts || {}))
+  h("assistant:open", need("main"), (_e, opts) => { void assistant.warmup(); assistantWin.open(opts || {}) })
   h("assistant:setKey", need("main"), (_e, provider, key) => assistant.setKey(String(provider), String(key || "")))
   h("assistant:install", need("main"), (_e, what) => assistant.install(String(what)))
   h("assistant:pull", need("main"), (_e, model) => assistant.ollamaPull(String(model)))
@@ -329,6 +329,7 @@ app.whenReady().then(() => {
   tray.on("click", () => showMain())
   updateTray()
   // teste automatizado: abre a Aureon Intelligence já com uma pergunta
+  if (SMOKE && process.env.AUREON_TEST_NOTCH_OPEN) setTimeout(() => notch.toggle(), 3000)
   if (SMOKE && process.env.AUREON_TEST_ASSISTANT) setTimeout(() => assistantWin.open(process.env.AUREON_TEST_ASSISTANT === "@abrir" ? {} : { text: process.env.AUREON_TEST_ASSISTANT }), 2500)
   if (SMOKE) require("./core/smoke.cjs").run({ app, BrowserWindow, store, out: process.env.AUREON_SMOKE_OUT })
 })
@@ -337,6 +338,7 @@ app.on("window-all-closed", (e) => e.preventDefault())
 app.on("before-quit", () => {
   quitting = true
   globalShortcut.unregisterAll()
+  assistant?.dispose()
   widgetDrag?.cancel(); monitor?.stop(); wallpaper?.stop(); media?.stop(); updates?.stop(); sysaudio.stop(); system?.stop(); weather?.stop()
   store?.flush()
 })

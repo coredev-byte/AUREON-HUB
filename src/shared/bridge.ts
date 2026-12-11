@@ -22,7 +22,7 @@ const DEFAULT_STATE: AppState = {
   widgets: { enabled: true, activeProfile: "padrao", hideFullscreen: true, editMode: false },
   profiles: { items: [{ id: "padrao", name: "Padrão", widgets: [] }] },
   share: { quality: "auto", resolution: "auto", audioMode: "all", audio: false, approval: true, preferHardware: true, name: "" },
-  assistant: { enabled: true, shortcut: "CommandOrControl+Alt+A", provider: "ollama", ollamaModel: "gemma3:4b", groqModel: "llama-3.3-70b-versatile", geminiModel: "gemini-2.5-flash", voice: "piper", speakReplies: "voice", voiceSpeed: 1, listenOnOpen: false, userName: "" },
+  assistant: { enabled: true, shortcut: "CommandOrControl+Alt+A", provider: "ollama", ollamaModel: "gemma3:4b", groqModel: "llama-3.3-70b-versatile", geminiModel: "gemini-2.5-flash", voice: "piper", speakReplies: "voice", voiceSpeed: 1, listenOnOpen: false, userName: "", openMode: "greet", sounds: true },
 }
 
 function browserBridge(): Native {

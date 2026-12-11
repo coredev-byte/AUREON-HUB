@@ -196,7 +196,7 @@ function createAssistant({ dir, safeStorage, platform = process.platform, fetchI
       if (provider === "ollama") {
         const model = s.ollamaModel || MODELS.ollama[0]
         let r
-        try { r = await fetchImpl(ollamaUrl + "/api/chat", { method: "POST", signal: ctl.signal, body: JSON.stringify({ model, messages: msgs, stream: true }) }) }
+        try { r = await fetchImpl(ollamaUrl + "/api/chat", { method: "POST", signal: ctl.signal, body: JSON.stringify({ model, messages: msgs, stream: true, keep_alive: "30m" }) }) }
         catch (e) { if (ctl.signal.aborted) throw e; throw new Error("O Ollama não está aberto. Instale/abra o Ollama ou escolha Groq/Gemini em Aureon Intelligence.") }
         if (r.status === 404) throw new Error(`O modelo ${model} não está baixado. Baixe em Aureon Intelligence.`)
         if (!r.ok || !r.body) throw new Error(`O Ollama respondeu com erro (${r.status}).`)
@@ -242,37 +242,158 @@ function createAssistant({ dir, safeStorage, platform = process.platform, fetchI
   function stop() { chatAbort?.abort(); chatAbort = null }
 
   // ── voz ──
+  // ── voz ──
+  // O Piper fica aberto com o modelo carregado (modo --json-input): cada frase sai em uma fração de segundo.
+  // Antes ele era aberto a cada frase e carregava os 60 MB do modelo de novo, e a fala ficava lenta.
+  let piper = null // { proc, speed, waiting: Map<arquivo, resolve>, buf }
+  let fileSeq = 0
+  const tmpWav = (tag) => path.join(dir, `${tag}-${process.pid}-${++fileSeq}.wav`)
+
+  function piperProc(speed) {
+    if (piper && piper.speed === speed && piper.proc.exitCode === null) return piper
+    try { piper?.proc.kill() } catch { /* já fechou */ }
+    const proc = spawn(piperExe(), ["--model", voiceModel(), "--json-input", "--length_scale", String(speed)], { windowsHide: true })
+    const p = { proc, speed, waiting: new Map(), buf: "", err: "" }
+    proc.stdout.on("data", (d) => {
+      p.buf += d
+      let i
+      while ((i = p.buf.indexOf("\n")) >= 0) {
+        const line = p.buf.slice(0, i).trim(); p.buf = p.buf.slice(i + 1)
+        for (const [file, done] of p.waiting) if (line && path.resolve(line) === path.resolve(file)) { p.waiting.delete(file); done() }
+      }
+    })
+    proc.stderr.on("data", (d) => { p.err = (p.err + d).slice(-400) })
+    proc.on("exit", () => { for (const done of p.waiting.values()) done(); p.waiting.clear(); if (piper === p) piper = null })
+    proc.on("error", () => {})
+    piper = p
+    return p
+  }
+
+  /** uma frase pelo Piper aberto; espera o aviso dele (ou o arquivo pronto, se o aviso não vier) */
+  async function piperSay(text, speed) {
+    const p = piperProc(speed)
+    const file = tmpWav("fala")
+    const ready = new Promise((resolve) => p.waiting.set(file, resolve))
+    p.proc.stdin.write(JSON.stringify({ text, output_file: file }) + "\n")
+    let last = -1
+    const deadline = Date.now() + 30000
+    for (;;) {
+      const r = await Promise.race([ready.then(() => "ok"), new Promise((res) => setTimeout(() => res("tick"), 120))])
+      let size = -1
+      try { size = fs.statSync(file).size } catch { /* ainda não existe */ }
+      if (r === "ok" && size > 44) break
+      if (size > 44 && size === last) break // arquivo parou de crescer
+      last = size
+      if (Date.now() > deadline || p.proc.exitCode !== null) {
+        p.waiting.delete(file)
+        throw new Error("A voz natural não respondeu" + (p.err ? ": " + p.err.trim().split("\n").pop() : ""))
+      }
+    }
+    const buf = await fsp.readFile(file)
+    fsp.rm(file, { force: true }).catch(() => {})
+    return buf
+  }
+
   async function speak(text) {
     const s = getSettings()
     const t = cleanForSpeech(text)
     if (!t) return null
-    const wav = path.join(dir, "fala.wav")
     await fsp.mkdir(dir, { recursive: true })
+    let buf
     if (s.voice === "piper" && installed("voice")) {
-      await run(piperExe(), ["--model", voiceModel(), "--output_file", wav, "--length_scale", String(s.voiceSpeed || 1)], t, 60000)
+      buf = await piperSay(t, Math.min(1.4, Math.max(0.7, Number(s.voiceSpeed) || 1)))
     } else if (platform === "win32") {
       // voz do Windows (System.Speech): usa uma voz em português, se houver
+      const wav = tmpWav("fala-win")
       const ps = "Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;" +
         "$v=$s.GetInstalledVoices()|?{$_.VoiceInfo.Culture.Name -like 'pt*'}|select -First 1;if($v){$s.SelectVoice($v.VoiceInfo.Name)};" +
         `$s.SetOutputToWaveFile('${wav.replace(/'/g, "''")}');$s.Speak([Console]::In.ReadToEnd());$s.Dispose()`
       await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], t, 60000)
+      buf = await fsp.readFile(wav)
+      fsp.rm(wav, { force: true }).catch(() => {})
     } else return null
-    const buf = await fsp.readFile(wav)
     return "data:audio/wav;base64," + buf.toString("base64")
   }
 
   // ── ouvido ──
+  // O servidor do whisper.cpp (vem no mesmo pacote) fica aberto com o modelo na memória: a transcrição sai em
+  // ~1 s em vez de carregar o modelo a cada frase. Se ele falhar, usa o whisper-cli como antes.
+  const whisperServerExe = () => path.join(tools, "whisper", "Release", platform === "win32" ? "whisper-server.exe" : "whisper-server")
+  let wserver = null // { proc, port, ready: Promise<boolean> }
+
+  function freePort() {
+    return new Promise((resolve) => {
+      const srv = require("node:net").createServer()
+      srv.listen(0, "127.0.0.1", () => { const { port } = srv.address(); srv.close(() => resolve(port)) })
+      srv.on("error", () => resolve(0))
+    })
+  }
+
+  async function startWhisperServer() {
+    if (wserver && wserver.proc.exitCode === null) return wserver
+    if (!installed("hearing") || !has(whisperServerExe())) return null
+    const port = await freePort()
+    if (!port) return null
+    const proc = spawn(whisperServerExe(), ["-m", whisperModel(), "-l", "pt", "-t", "4", "--host", "127.0.0.1", "--port", String(port)], { windowsHide: true })
+    proc.on("error", () => {})
+    const w = { proc, port, ready: null }
+    w.ready = (async () => {
+      const until = Date.now() + 25000
+      while (Date.now() < until && proc.exitCode === null) {
+        try { const r = await fetchImpl(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(800) }); if (r.status < 500) return true } catch { /* subindo */ }
+        await new Promise((r) => setTimeout(r, 250))
+      }
+      return false
+    })()
+    proc.on("exit", () => { if (wserver === w) wserver = null })
+    wserver = w
+    return w
+  }
+
   async function transcribe(wavBase64) {
     if (!installed("hearing")) throw new Error("Baixe o reconhecimento de voz em Aureon Intelligence.")
     const buf = Buffer.from(String(wavBase64 || ""), "base64")
     if (buf.length < 44 || buf.length > 8 * 1024 * 1024 || buf.toString("ascii", 0, 4) !== "RIFF") throw new Error("Áudio inválido")
-    const wav = path.join(dir, "ouvido.wav")
+    const clean = (t) => String(t || "").replace(/\[[^\]]*\]/g, " ").replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim()
+    const w = await startWhisperServer()
+    if (w && (await w.ready)) {
+      try {
+        const form = new FormData()
+        form.append("file", new Blob([buf], { type: "audio/wav" }), "fala.wav")
+        form.append("response_format", "json")
+        form.append("temperature", "0")
+        const r = await fetchImpl(`http://127.0.0.1:${w.port}/inference`, { method: "POST", body: form, signal: AbortSignal.timeout(30000) })
+        if (r.ok) { const j = await r.json(); return clean(j.text) }
+      } catch { /* cai para o jeito antigo */ }
+    }
+    const wav = tmpWav("ouvido")
     await fsp.writeFile(wav, buf)
-    const out = await run(whisperExe(), ["-m", whisperModel(), "-l", "pt", "-nt", "-np", "-t", "4", "-f", wav], "", 60000)
-    return out.replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim()
+    try {
+      const out = await run(whisperExe(), ["-m", whisperModel(), "-l", "pt", "-nt", "-np", "-t", "4", "-f", wav], "", 60000)
+      return clean(out)
+    } finally { fsp.rm(wav, { force: true }).catch(() => {}) }
   }
 
-  return { status, setKey, install, ollamaPull, chat, stop, speak, transcribe, MODELS }
+  /** ao abrir a Aureon: deixa voz, ouvido e o modelo do Ollama prontos antes da primeira frase */
+  async function warmup() {
+    const s = getSettings()
+    try { if (s.voice === "piper" && installed("voice")) piperProc(Math.min(1.4, Math.max(0.7, Number(s.voiceSpeed) || 1))) } catch { /* sem voz */ }
+    void startWhisperServer().catch(() => {})
+    if ((s.provider || "ollama") === "ollama") {
+      // carrega o modelo na memória (sem pergunta) e pede para o Ollama mantê-lo por 30 min
+      fetchImpl(ollamaUrl + "/api/generate", { method: "POST", body: JSON.stringify({ model: s.ollamaModel || MODELS.ollama[0], keep_alive: "30m" }), signal: AbortSignal.timeout(60000) })
+        .then((r) => r.body?.cancel?.()).catch(() => {})
+    }
+    return true
+  }
+
+  function dispose() {
+    try { piper?.proc.kill() } catch { /* fechado */ }
+    try { wserver?.proc.kill() } catch { /* fechado */ }
+    piper = null; wserver = null
+  }
+
+  return { status, setKey, install, ollamaPull, chat, stop, speak, transcribe, warmup, dispose, MODELS }
 }
 
 /** só mensagens de usuário/assistente, texto curto, últimas 16 */

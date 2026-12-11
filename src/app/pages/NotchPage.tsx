@@ -24,7 +24,7 @@ export default function NotchPage() {
             return (
               <div key={p.mode} className="col" style={{ alignItems: "center", gap: 8 }}>
                 <div style={{ background: "var(--bg)", borderRadius: 10, padding: "0 16px 12px", border: "1px solid var(--line)" }}>
-                  <div className="notch" data-mode={p.mode} style={{ ["--w" as string]: z.w * 0.62 + "px", ["--h" as string]: z.h * 0.62 + "px", ["--r" as string]: z.r * 0.62 + "px", ["--ear" as string]: "7px" }} />
+                  <div className="notch" data-mode={p.mode} style={{ ["--w" as string]: z.w * 0.62 + "px", ["--h" as string]: z.h * 0.62 + "px", ["--r" as string]: z.r * 0.62 + "px", ["--ear" as string]: "7px" }}><span className="notch-skin" /></div>
                 </div>
                 <span className="tiny muted">{p.label}</span>
               </div>

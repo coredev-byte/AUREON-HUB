@@ -5,6 +5,20 @@
 
 
 
+## 0.9.0 (pedido do usuário: bugs/lentidão/widgets sumindo, notch desalinhado com orelhas de cor errada, IA de voz lenta, abertura com animação, som e apresentação)
+
+- **Widgets sumindo**: o detector de tela cheia achava que uma janela **maximizada** era tela cheia quando a barra do Windows está em "ocultar automaticamente" (o mod Carbono do Windhawk liga isso): a janela maximizada cobre o monitor inteiro e os widgets e o notch se escondiam. Janela maximizada não conta mais como tela cheia.
+- **Notch numa peça só**: corpo, cantos e as duas orelhas são desenhados por uma única "pele" com um único fundo (máscara CSS). No Vidro, o desfoque cobre as orelhas também (antes ficavam só com a película, de outra cor), sem emenda nem fresta.
+- **Notch alinhado ao pixel**: a largura é ajustada para a sobra dos dois lados dar um número par de pixels reais em qualquer escala do Windows (125%, 150%...), sem ficar meio pixel torto.
+- **Mais fluido**: abertura com uma mola de verdade (`linear()`, passa ~3% e assenta) e o raio dos cantos animando junto com o tamanho (antes pulava).
+- **Voz rápida**: o Piper fica aberto com o modelo carregado (`--json-input`) em vez de abrir e carregar 60 MB a cada frase; a próxima frase é gerada enquanto a anterior toca; cumprimentos ficam guardados e saem na hora.
+- **Ouvido rápido**: usa o servidor do whisper.cpp (já vem no pacote) com o modelo na memória; se falhar, volta ao whisper-cli. Fim da fala detectado em 0,9 s (antes 1,2 s).
+- **Ollama sem demora na volta**: pede para manter o modelo carregado por 30 min e já o aquece ao apertar o atalho.
+- **Abertura nova**: som (sino suave gerado na hora), a luz entra forte pelas bordas e assenta, um brilho dá uma volta na tela, a caixinha entra com mola; a bolinha e o brilho seguem a voz (a sua enquanto ouve, a dela enquanto fala). Ao abrir ela se apresenta pelo nome em voz e já fica ouvindo ("Ao abrir": cumprimentar e ouvir / só ouvir / só a caixinha). Som ao terminar de ouvir. Atalho novo: Ctrl + Espaço.
+- **Erros da voz aparecem** (antes ela ficava muda sem dizer nada).
+
+Verificação: lint, 98 testes (novo: Piper aberto uma vez para várias frases e ouvido pelo servidor, com programas de teste), Electron sem erros, capturas do notch (preto, vidro, grafite, fechado e aberto) e da Aureon (pergunta, primeira abertura pedindo o nome, cumprimento pelo nome), transmissão ponta a ponta.
+
 ## 0.8.1 (pedido do usuário: as IAs não respondiam; perguntar em voz como quer ser chamado)
 
 - **IAs sem resposta**: a conversa usava o cliente de rede do Electron (net.fetch) para ler as respostas em pedaços; os testes simulavam a rede e não pegavam isso. Agora usa o fetch do Node, e há testes com servidores HTTP de verdade (respostas cortadas no meio, Ollama e formato Groq/Gemini).

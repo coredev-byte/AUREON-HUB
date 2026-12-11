@@ -19,7 +19,7 @@ export function encodeWav(samples: Float32Array, rate: number): string {
 
 /**
  * Começa a ouvir. onLevel recebe o volume (0–1) para o brilho reagir à voz.
- * Termina sozinho depois de ~1,2 s de silêncio (depois de ter ouvido fala), em 20 s, ou em 7 s sem fala nenhuma.
+ * Termina sozinho depois de ~0,9 s de silêncio (depois de ter ouvido fala), em 20 s, ou em 7 s sem fala nenhuma.
  */
 export async function record(onLevel: (v: number) => void): Promise<Recording> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
@@ -57,7 +57,7 @@ export async function record(onLevel: (v: number) => void): Promise<Recording> {
     onLevel(Math.min(1, rms * 9))
     const now = performance.now()
     if (rms > 0.022) { spoke = true; quietSince = 0 }
-    else if (spoke) { if (!quietSince) quietSince = now; else if (now - quietSince > 1200) finish(true) }
+    else if (spoke) { if (!quietSince) quietSince = now; else if (now - quietSince > 900) finish(true) }
     if (now - started > 20000) finish(true)
     if (!spoke && now - started > 7000) finish(false)
   }

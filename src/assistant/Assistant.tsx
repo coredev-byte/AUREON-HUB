@@ -8,6 +8,7 @@ import { patch, useSection } from "@/shared/state"
 import { useTheme } from "@/shared/theme"
 import { record, type Recording } from "./recorder"
 import { extractName } from "./name.ts"
+import { followLevel, playDone, playOpen } from "./sounds"
 
 type Phase = "idle" | "listening" | "transcribing" | "thinking" | "speaking"
 interface Msg { role: "user" | "assistant"; content: string }
@@ -74,20 +75,40 @@ export function AssistantApp() {
   }, [leaving, stopAll])
 
   /** fala uma frase (na fila, uma depois da outra) */
+  const voiceCache = useRef(new Map<string, string>())
+  const voiceWarned = useRef(false)
+  /** áudio de uma frase (frases repetidas, como os cumprimentos, ficam guardadas e saem na hora) */
+  const synth = useCallback(async (sentence: string): Promise<string | null> => {
+    const hit = voiceCache.current.get(sentence)
+    if (hit) return hit
+    try {
+      const url: string | null = await invoke("assistant:speak", sentence)
+      if (url && sentence.length < 80) voiceCache.current.set(sentence, url)
+      return url
+    } catch (e) {
+      // a voz falhou: avisa uma vez (antes ficava muda sem dizer nada)
+      if (!voiceWarned.current) { voiceWarned.current = true; setError("A voz falhou: " + String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")) }
+      return null
+    }
+  }, [])
   const say = useCallback((sentence: string, id: number) => {
+    // a próxima frase já é gerada enquanto a anterior toca (sem pausa entre elas)
+    const ready = synth(sentence)
     queue.current = queue.current.then(async () => {
       if (id !== runId.current) return
-      const url: string | null = await invoke("assistant:speak", sentence).catch(() => null)
+      const url = await ready
       if (!url || id !== runId.current) return
       setPhase("speaking")
       await new Promise<void>((resolve) => {
         const a = new Audio(url)
         audio.current = a
-        a.onended = () => resolve(); a.onerror = () => resolve()
-        void a.play().catch(() => resolve())
+        const stopLevel = followLevel(a, setLevel)
+        const end = () => { stopLevel(); resolve() }
+        a.onended = end; a.onerror = end
+        void a.play().catch(end)
       })
     })
-  }, [])
+  }, [synth])
 
   const ask = useCallback(async (q: string, spoken: boolean) => {
     const question = q.trim()
@@ -152,6 +173,7 @@ export function AssistantApp() {
       rec.current = null
       if (id !== runId.current) return
       if (!wav) { setPhase("idle"); setError("Não ouvi nada. Tente de novo ou digite."); return }
+      if (cfg?.sounds !== false) playDone()
       setPhase("transcribing")
       const heard: string = await invoke("assistant:transcribe", wav)
       if (id !== runId.current) return
@@ -162,7 +184,7 @@ export function AssistantApp() {
       const msg = String((e as Error)?.message || e)
       setError(/Permission|NotAllowed|denied/i.test(msg) ? "O Windows não liberou o microfone. Veja em Configurações › Privacidade › Microfone." : msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""))
     }
-  }, [phase, ask, stopAll])
+  }, [phase, ask, stopAll, cfg?.sounds])
   listenRef.current = listen
 
   // abrir (atalho) e fechar (clicou fora)
@@ -180,13 +202,32 @@ export function AssistantApp() {
     else requestAnimationFrame(() => input.current?.focus())
   }, [cfg?.voice, say])
 
+  /** apresentação ao abrir: cumprimenta pelo nome (em voz) e já fica ouvindo */
+  const greet = useCallback(async () => {
+    const id = ++runId.current
+    const n = name.split(" ")[0]
+    const options = [`Oi, ${n}! Em que posso ajudar?`, `Pode falar, ${n}.`, `Oi, ${n}! O que você precisa?`, `Tô aqui, ${n}. Pode falar.`]
+    const hello = options[Math.floor(Math.random() * options.length)]
+    setQuestion(""); setAnswer(hello); setError("")
+    if (cfg?.voice !== "off") { say(hello, id); await queue.current }
+    if (id !== runId.current) return
+    setPhase("idle")
+    const st = await invoke("assistant:status").catch(() => null)
+    if (st?.hearing && id === runId.current) void listenRef.current()
+    // deixa os outros cumprimentos prontos para a próxima vez (saem na hora)
+    if (cfg?.voice !== "off") for (const o of options) if (!voiceCache.current.has(o)) void synth(o)
+  }, [name, cfg?.voice, say, synth])
+
+  const [openSeq, setOpenSeq] = useState(0)
   useEffect(() => on("assistant:open", (o: { listen?: boolean; text?: string }) => {
-    setShown(true); setLeaving(false); setError("")
+    setShown(true); setLeaving(false); setError(""); setOpenSeq((n) => n + 1)
+    if (cfg?.sounds !== false) playOpen()
     requestAnimationFrame(() => input.current?.focus())
-    if (!name && !o?.text) void askName()
-    else if (o?.text) void ask(o.text, false)
-    else if (o?.listen) void listen()
-  }), [ask, listen, askName, name])
+    if (o?.text) void ask(o.text, false)
+    else if (!name) void askName()
+    else if (o?.listen || cfg?.openMode === "listen") void listen()
+    else if ((cfg?.openMode ?? "greet") === "greet") void greet()
+  }), [ask, listen, askName, greet, name, cfg?.sounds, cfg?.openMode])
   useEffect(() => on("assistant:close", () => close()), [close])
   useEffect(() => { void invoke("assistant:status").then((s: { hearing: boolean }) => setHearing(!!s?.hearing)).catch(() => {}) }, [shown])
 
@@ -206,11 +247,15 @@ export function AssistantApp() {
 
   if (!shown || !cfg) return null
   const busy = phase === "thinking" || phase === "transcribing"
-  const glow = phase === "listening" ? 0.55 + level * 0.45 : phase === "idle" ? 0.45 : 0.75
+  // o brilho respira com a voz: a sua enquanto ouve, a dela enquanto fala
+  const glow = phase === "listening" ? 0.5 + level * 0.5 : phase === "speaking" ? 0.55 + level * 0.45 : phase === "idle" ? 0.42 : 0.72
   return (
-    <div className={"ai-stage" + (leaving ? " ai-leaving" : "")} data-phase={phase} style={{ ["--lvl" as string]: glow.toFixed(3) }}>
-      <div className="ai-glow" aria-hidden />
-      <div className="ai-glow ai-glow-sharp" aria-hidden />
+    <div key={openSeq} className={"ai-stage" + (leaving ? " ai-leaving" : "")} data-phase={phase} style={{ ["--lvl" as string]: glow.toFixed(3) }}>
+      <div className="ai-ring" aria-hidden>
+        <div className="ai-glow" />
+        <div className="ai-glow ai-glow-sharp" />
+      </div>
+      <div className="ai-sweep" aria-hidden />
       <div ref={card} className="ai-card" role="dialog" aria-label="Aureon Intelligence">
         <div className="ai-head">
           <span className="ai-orb" aria-hidden />

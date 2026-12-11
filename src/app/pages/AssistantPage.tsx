@@ -100,6 +100,7 @@ export default function AssistantPage() {
         <Setting title="Atalho" desc={<>Abre e fecha: <span className="kbd">{shortcut}</span>. Não substitui nenhum atalho do Windows.</>}>
           <Select label="Atalho" value={a.shortcut} onChange={(v) => set({ shortcut: v })} width={220} options={[
             { value: "CommandOrControl+Alt+A", label: "Ctrl + Alt + A" },
+            { value: "CommandOrControl+Space", label: "Ctrl + Espaço" },
             { value: "CommandOrControl+Shift+Space", label: "Ctrl + Shift + Espaço" },
             { value: "Alt+Space", label: "Alt + Espaço" },
             { value: "CommandOrControl+Alt+I", label: "Ctrl + Alt + I" },
@@ -112,7 +113,10 @@ export default function AssistantPage() {
             {a.userName && <button type="button" className="btn btn-ghost btn-sm" title="Ela pergunta de novo na próxima vez" onClick={() => set({ userName: "" })}>Perguntar de novo</button>}
           </div>
         </Setting>
-        <Setting title="Abrir já ouvindo" desc="Ao apertar o atalho, ela já começa a escutar (sem clicar no microfone)."><Switch label="Abrir já ouvindo" checked={a.listenOnOpen} onChange={(v) => set({ listenOnOpen: v })} /></Setting>
+        <Setting title="Ao abrir" desc={a.openMode === "greet" ? "Ela se apresenta em voz e já começa a ouvir." : a.openMode === "listen" ? "Ela já começa a ouvir, sem falar nada antes." : "Só a caixinha: você digita ou clica no microfone."}>
+          <Segmented label="Ao abrir" value={a.openMode} onChange={(v) => set({ openMode: v })} options={[{ value: "greet", label: "Cumprimentar e ouvir" }, { value: "listen", label: "Só ouvir" }, { value: "quiet", label: "Só a caixinha" }]} />
+        </Setting>
+        <Setting title="Sons" desc="Um toque curto ao abrir e quando ela termina de ouvir."><Switch label="Sons da Aureon" checked={a.sounds} onChange={(v) => set({ sounds: v })} /></Setting>
       </Section>
 
       <Section title="Cérebro (a IA que responde)" desc="Todas as opções são grátis. No PC: sem limite e nada sai do computador. Na nuvem: mais rápido e mais esperto, com um limite diário grátis.">

@@ -91,8 +91,12 @@ const DEFAULTS = {
     /** fala a resposta: "voice" (quando você perguntou falando), "always" ou "never" */
     speakReplies: "voice",
     voiceSpeed: 1,
-    /** abrir já ouvindo (sem precisar clicar no microfone) */
+    /** abrir já ouvindo (sem precisar clicar no microfone) — substituído por openMode */
     listenOnOpen: false,
+    /** ao abrir: "greet" (cumprimenta em voz e já ouve), "listen" (só ouve) ou "quiet" (só a caixinha) */
+    openMode: "greet",
+    /** som curto ao abrir e ao terminar de ouvir */
+    sounds: true,
     /** como a pessoa quer ser chamada (perguntado em voz na primeira vez que ela abre) */
     userName: "",
   },
@@ -184,6 +188,7 @@ function sanitize(section, v) {
     if (!["ollama", "groq", "gemini"].includes(out.provider)) out.provider = "ollama"
     if (!["piper", "windows", "off"].includes(out.voice)) out.voice = "piper"
     if (!["voice", "always", "never"].includes(out.speakReplies)) out.speakReplies = "voice"
+    if (!["greet", "listen", "quiet"].includes(out.openMode)) out.openMode = "greet"
     out.voiceSpeed = clamp(out.voiceSpeed, 0.7, 1.4, 1)
     for (const k of ["ollamaModel", "groqModel", "geminiModel"]) if (!/^[a-z0-9._:\/-]{2,80}$/i.test(out[k])) out[k] = d[k]
     out.shortcut = str(out.shortcut, 60)

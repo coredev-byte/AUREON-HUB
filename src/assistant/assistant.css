@@ -18,6 +18,25 @@ html, body, #root { margin: 0; height: 100%; background: transparent !important;
   animation: aiSpin 6s linear infinite; transition: opacity 160ms linear;
 }
 .ai-glow-sharp { padding: 3px; filter: blur(2px); opacity: calc(var(--lvl, 0.5) * 0.9); }
+/* acender: a luz entra forte pelas bordas e assenta (como a Apple Intelligence) */
+.ai-ring { position: absolute; inset: 0; animation: aiIgnite 1100ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+@keyframes aiIgnite {
+  0% { opacity: 0; transform: scale(1.035); filter: brightness(2.2) saturate(1.4); }
+  30% { opacity: 1; filter: brightness(1.7) saturate(1.3); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+/* um brilho branco que dá uma volta inteira na tela ao abrir e some */
+@property --ai-s { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.ai-sweep {
+  position: absolute; inset: 0; padding: 4px; pointer-events: none;
+  background: conic-gradient(from var(--ai-s), transparent 0 300deg, rgba(255, 255, 255, 0.95) 345deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: blur(3px); animation: aiSweep 1000ms cubic-bezier(0.45, 0, 0.2, 1) 80ms both;
+}
+@keyframes aiSweep { 0% { --ai-s: -60deg; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { --ai-s: 300deg; opacity: 0; } }
+:root[data-motion="reduce"] .ai-ring, :root[data-motion="reduce"] .ai-sweep { animation: none; }
+:root[data-motion="reduce"] .ai-sweep { display: none; }
 @keyframes aiSpin { to { --ai-a: 360deg; } }
 .ai-stage[data-phase="thinking"] .ai-glow, .ai-stage[data-phase="transcribing"] .ai-glow { animation-duration: 2.4s; }
 .ai-stage[data-phase="speaking"] .ai-glow { animation-duration: 3.5s; }
@@ -30,15 +49,16 @@ html, body, #root { margin: 0; height: 100%; background: transparent !important;
   background: rgba(18, 18, 22, 0.86); backdrop-filter: blur(28px) saturate(1.4);
   border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 20px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  animation: aiCard 320ms cubic-bezier(0.2, 0.9, 0.25, 1.05) both; overflow: hidden;
+  animation: aiCard 520ms linear(0, 0.06 2.5%, 0.23 5.5%, 0.5 10%, 0.75 15%, 0.92 20%, 1.01 26%, 1.032 31%, 1.028 37%, 1.01 46%, 0.998 58%, 1) 60ms both; overflow: hidden;
+  transform-origin: top right;
 }
-@keyframes aiCard { from { opacity: 0; transform: translateY(-10px) scale(0.97); } }
+@keyframes aiCard { from { opacity: 0; transform: translateY(-16px) scale(0.92); filter: blur(10px); } 40% { opacity: 1; filter: none; } }
 .ai-leaving .ai-card { animation: aiCardOut 160ms ease-in both; }
 @keyframes aiCardOut { to { opacity: 0; transform: translateY(-6px) scale(0.98); } }
 
 .ai-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px 14px; }
 .ai-head .grow { flex: 1; }
-.ai-orb { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(from var(--ai-a), #3b82f6, #a855f7, #ec4899, #f97316, #22d3ee, #3b82f6); animation: aiSpin 4s linear infinite; box-shadow: 0 0 12px rgba(168, 85, 247, 0.5); }
+.ai-orb { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(from var(--ai-a), #3b82f6, #a855f7, #ec4899, #f97316, #22d3ee, #3b82f6); animation: aiSpin 4s linear infinite; box-shadow: 0 0 calc(10px + var(--lvl, 0.4) * 14px) rgba(168, 85, 247, 0.55); transform: scale(calc(0.9 + var(--lvl, 0.4) * 0.3)); transition: transform 90ms linear, box-shadow 90ms linear; }
 .ai-title { font-weight: 600; letter-spacing: -0.01em; }
 .ai-chip { font-size: 11px; color: rgba(255, 255, 255, 0.55); padding: 2px 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); }
 .ai-icon { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 9px; background: transparent; color: rgba(255, 255, 255, 0.6); cursor: pointer; transition: background 120ms, color 120ms; }

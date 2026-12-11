@@ -179,3 +179,50 @@ test("nome dito na primeira conversa", () => {
   assert.equal(extractName("Gabriel"), "Gabriel")
   assert.equal(extractName("???"), "")
 })
+
+// ── voz e ouvido rápidos: Piper fica aberto (uma vez só) e o ouvido usa o servidor do whisper ──
+function fakeTools(dir) {
+  const t = path.join(dir, "tools")
+  const piperDir = path.join(t, "piper", "piper"), wDir = path.join(t, "whisper", "Release")
+  fs.mkdirSync(piperDir, { recursive: true }); fs.mkdirSync(wDir, { recursive: true })
+  fs.writeFileSync(path.join(t, "pt_BR-faber-medium.onnx"), "modelo")
+  fs.writeFileSync(path.join(t, "ggml-base.bin"), "modelo")
+  const spawns = path.join(dir, "spawns.txt")
+  // Piper de mentira: modo --json-input, escreve um WAV por linha e avisa o caminho
+  fs.writeFileSync(path.join(piperDir, "piper"), `#!/usr/bin/env node
+require("fs").appendFileSync(${JSON.stringify(spawns)}, "piper\\n")
+const rl = require("readline").createInterface({ input: process.stdin })
+rl.on("line", (l) => { const j = JSON.parse(l); const b = Buffer.alloc(44 + 3200); b.write("RIFF", 0); b.write("WAVE", 8)
+  require("fs").writeFileSync(j.output_file, b); console.log(j.output_file) })
+`, { mode: 0o755 })
+  // servidor do whisper de mentira
+  fs.writeFileSync(path.join(wDir, "whisper-server"), `#!/usr/bin/env node
+require("fs").appendFileSync(${JSON.stringify(spawns)}, "server\\n")
+const port = Number(process.argv[process.argv.indexOf("--port") + 1])
+require("http").createServer((q, r) => { if (q.method === "GET") return r.end("ok")
+  q.resume(); q.on("end", () => r.end(JSON.stringify({ text: " [música] Que horas são? " }))) }).listen(port, "127.0.0.1")
+`, { mode: 0o755 })
+  fs.writeFileSync(path.join(wDir, "whisper-cli"), "#!/bin/sh\necho cli >> " + JSON.stringify(spawns) + "\necho ' via cli'\n", { mode: 0o755 })
+  return spawns
+}
+
+test("voz rápida: o Piper abre uma vez e fala várias frases; ouvido pelo servidor do whisper", async () => {
+  const dir = tmp()
+  const spawns = fakeTools(dir)
+  const ai = createAssistant({ dir, safeStorage, platform: "linux", getSettings: () => ({ voice: "piper", voiceSpeed: 1, provider: "groq" }) })
+  try {
+    assert.equal((await ai.status()).voice, true)
+    const a = await ai.speak("Primeira frase.")
+    const b = await ai.speak("Segunda frase.")
+    assert.match(a, /^data:audio\/wav;base64,/)
+    assert.match(b, /^data:audio\/wav;base64,/)
+    const wav = "UklGR" + Buffer.alloc(40).toString("base64") // só precisa começar com RIFF e ter tamanho
+    const head = Buffer.alloc(44); head.write("RIFF", 0)
+    const heard = await ai.transcribe(head.toString("base64"))
+    assert.equal(heard, "Que horas são?", "texto limpo (sem [música])")
+    assert.equal(await ai.transcribe(head.toString("base64")), "Que horas são?")
+    const log = fs.readFileSync(spawns, "utf8").trim().split("\n")
+    assert.deepEqual(log, ["piper", "server"], "Piper e servidor abertos uma vez só; o whisper-cli não foi usado")
+    void wav
+  } finally { ai.dispose() }
+})

@@ -22,6 +22,7 @@ public static class AureonFs {
   [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int s);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
   [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
@@ -62,7 +63,9 @@ public static class AureonFs {
       IntPtr mon = MonitorFromWindow(h, 2);
       if (GetMonitorInfo(mon, ref mi)) m = mi.rcMonitor;
       if (pid != (uint)ownPid && cloaked == 0 && c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd") {
-        RECT r; if (GetWindowRect(h, out r)) fs = r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B;
+        // janela maximizada não é tela cheia: com a barra do Windows em "ocultar automaticamente" ela cobre o monitor
+        // inteiro e escondia os widgets e o notch à toa (jogos e vídeos em tela cheia não ficam "maximizados")
+        RECT r; if (!IsZoomed(h) && GetWindowRect(h, out r)) fs = r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B;
         try { exe = Process.GetProcessById((int)pid).ProcessName; } catch { }
       }
     }

@@ -123,7 +123,13 @@ export function NotchApp() {
   const grow = size.w * size.h > prevArea.current
   useEffect(() => { prevArea.current = size.w * size.h }, [size.w, size.h])
   if (!ns || !settings) return null
-  const style = { "--w": size.w + "px", "--h": size.h + "px", "--r": size.r + "px" } as CSSProperties
+  // centralizado no pixel exato da tela: com escala do Windows (125%, 150%) a sobra dos dois lados pode dar meio pixel,
+  // e o notch ficava torto/borrado. Ajusta a largura para a sobra ser par em pixels reais.
+  const dpr = window.devicePixelRatio || 1, zoom = ns?.scale ?? 1
+  let devW = Math.round(size.w * zoom * dpr)
+  if ((Math.round(window.innerWidth * dpr) - devW) % 2 !== 0) devW += 1
+  const w = devW / (zoom * dpr)
+  const style = { "--w": w + "px", "--h": Math.round(size.h * zoom * dpr) / (zoom * dpr) + "px", "--r": size.r + "px" } as CSSProperties
   // em jogo/vídeo em tela cheia o papel de parede não está visível: o notch volta a ser uma película escura
   const glassLayer = glassOn && !fsHere && !!wallpaper && wallpaper.kind !== "none"
   return (
@@ -137,8 +143,11 @@ export function NotchApp() {
           onContextMenu={(e) => { e.preventDefault(); void invoke("notch:menu") }}
         >
           <div className="notch-shadow" aria-hidden />
-          <div className="notch-clip">
+          {/* fundo do notch inteiro (corpo + orelhas) numa peça só; no Vidro, o papel de parede desfocado fica aqui */}
+          <div className="notch-skin" aria-hidden>
             {glassLayer && <NotchGlass wp={wallpaper} display={display} scale={ns.scale} />}
+          </div>
+          <div className="notch-clip">
             {fsHere ? <FullscreenPill share={share} /> : <Content s={s} dispatch={dispatch} share={share} media={session} idleClock={ns.idleClock} widgetsOn={widgets?.enabled ?? true} />}
           </div>
         </div>
